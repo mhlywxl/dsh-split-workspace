@@ -187,6 +187,18 @@ dsh --profile web
 
 诊断入口：`window.__dshSplitWorkspace.health()` 查看 `performance`、`panes`、`geometry`、`active`；用 DevTools Performance 对比开启性能模式前后的长任务。
 
+## 窗格卡在某一次输出上（重新加载会话）
+
+每个窗格都自带一份会话资源：retain 到的会话代次、它自己的历史/事件窗口（`session.open()`）、以及捕获到的原生组件与注入面。极少数情况下其中一环会失效——例如会话窗口 open 失败、上游会话代次被替换而窗格还拿着旧的、或者某个捕获面被重建过——此时**宿主仍在产出输出，窗格却停在它最后一次绘制的内容上**。注意「退出分屏 → 再进入」并不能修好：画布在 20 秒内是暖缓存，窗格并不会重建，所以只有「重置分屏」才能恢复。
+
+从 0.14.6 起有三种处理方式：
+
+- **窗格标题栏的 ⟳（重新加载这个会话）**：释放该会话在窗格里的全部资源（retain 引用、事件窗口、注入面、条目 store、编辑器守卫），清掉缓存并重新挂载窗格主体，从而重新 retain、重新打开会话、重新捕获原生组件。窄窗格里它收进「⋯」菜单。命令行等价入口：`window.__dshSplitWorkspace.reloadPane(sessionId)`、`window.__dshSplitWorkspace.reloadAllPanes()`。
+- **自动重试**：窗格会读宿主自己的 `openState`（`cold` / `loading` / `open` / `error`），不是 `open` 时按退避重试自己的 `session.open()`（有上限），并在标题栏显示琥珀色 ⟳ 提示（tooltip 带宿主的错误信息），点它即重新加载。
+- **自动重新绑定**：会话列表每次更新时窗格会核对当前代次，被上游替换就接管新代次，引用被别处释放就重新 retain（0.1.x 这类没有 `sessions.binding()` 的旧宿主不受影响）。
+
+诊断：`window.__dshSplitWorkspace.health()` 的 `sessionWindows`（每个窗格上报的宿主窗口状态）、`editorRoots`（输入框归属）与 `lastError`；控制台里出现 `re-bound pane session …` 表示代次曾被替换并已自动恢复。
+
 ## 更新、重载与重启
 
 DSH 0.2.x（含 Desktop 0.2.2-rc.3）带 HMR：新安装的插件会被热加载，重建后的客户端 bundle 也会自动替换，**大多数安装/更新不需要重启 DSH**。以下情况才需要重启：
@@ -226,6 +238,9 @@ DSH **生产版没有内置的“重启”菜单项**（开发版才有 `Restart
 - **自动布局**：2 个窗格左右分栏，3 个呈 L 形，4 个田字 2×2，5 个以上按行优先的均衡网格排列。
 - **拖拽自由排布**：拖动窗格标题栏到另一个窗格的左/右/上/下，可手动堆叠或分栏。
 - **原生会话，不是 iframe**：每个窗格复用原生会话组件，输入框、流式输出、停止、队列、待办、审批和视图页都能正常工作。
+- **窗格内 ⟳ 重新加载（0.14.6）**：窗格标题栏的 ⟳（窄窗格收进「⋯」）重挂该窗格的会话资源并重新打开会话窗口，用于“宿主有输出、窗格不更新”的兜底恢复；同时窗格会自动重试未打开的会话窗口、并在会话代次被替换时自动重新绑定。
+- **计划模式不再和分屏抢列（0.14.6）**：计划评审自动在右侧栏打开计划预览时，画布仍留在会话列（列测量不再把窗格自己的滚动容器或更宽的 details 列当成会话列）；窄窗格里的计划评审卡片按钮会换行而不是被裁掉。
+- **窗格里的文件引用有明确反馈（0.14.6）**：点击文件/图片引用会在右侧栏打开预览并提示「已在右侧栏打开 …」；失败会明确告知并退回插件自己的解析，图片附件不再显示空框。
 - **桌面端就绪**：为 DSH Desktop（`dsh-app://`）构建，preload 只在顶层框架运行。
 - **共享侧边栏**：原生侧边栏跟随当前聚焦的窗格；把会话拖到分屏区域即可新增或替换窗格。
 - **右侧栏控制**：打开/关闭有不同图标状态，由分屏工具栏统一控制。
@@ -742,6 +757,39 @@ avoid stacking floats over a split, and use the compact TUI composer. Check
 `window.__dshSplitWorkspace.health()` (`performance`, `panes`, `geometry`) and
 compare DevTools Performance long tasks with the mode on/off.
 
+### A pane stuck on an older output (reload the conversation)
+
+Every pane owns its own slice of a conversation: the retained session
+generation, its history/event window (`session.open()`), and the captured
+native components and inject faces. If one of those breaks — a failed window
+open, an upstream generation replaced while the pane still holds the old one, a
+captured face rebuilt behind the pane — **the host keeps producing output while
+the pane stays on the last thing it painted**. Note that leaving and re-entering
+split view does NOT fix this: the canvas is warm-held for 20 seconds, so the
+panes are never rebuilt; only resetting the split used to recover.
+
+Since 0.14.6 there are three answers:
+
+- **⟳ "reload this conversation" in the pane header**: releases every session
+  resource that pane staged (retained reference, event window, inject faces,
+  entry stores, editor guard), drops the caches and **remounts the pane body**,
+  so it re-retains the session, reopens its window and re-captures the native
+  components. Compact panes put it in the ⋯ menu. Equivalent console entry:
+  `window.__dshSplitWorkspace.reloadPane(sessionId)` /
+  `reloadAllPanes()`.
+- **Automatic retry**: panes read the host's own `openState` (`cold` / `loading`
+  / `open` / `error`) and re-arm their `session.open()` with backoff (bounded)
+  while it is not `open`, showing an amber ⟳ hint in the header whose tooltip
+  carries the host's error.
+- **Automatic re-bind**: on every session-list tick a pane compares the live
+  generation with the one it holds, adopts a replacement and re-retains a
+  released reference (0.1.x hosts without `sessions.binding()` are unaffected).
+
+Diagnostics: `health().sessionWindows` (the host window state each pane
+reports), `health().editorRoots` and `health().lastError`; a
+`re-bound pane session …` console line means a replaced generation was healed
+automatically.
+
 ### Updates, reload and restart
 
 DSH 0.2.x (including Desktop 0.2.2-rc.3) ships HMR: a newly installed plugin is
@@ -812,6 +860,21 @@ Since dsh-split-workspace 0.9.0:
 - **Native sessions, not iframes** — each pane re-hosts the stock conversation
   primitives, so composer, streaming, Stop, queue, todos, approvals and view
   tabs all work.
+- **⟳ reload a pane (0.14.6)** — the pane header's ⟳ (⋯ menu in compact panes)
+  remounts that pane's session resources and reopens its window, the fallback
+  for "the host has output but this pane stopped updating"; panes also retry a
+  window that is not open and re-bind automatically when the session
+  generation is replaced.
+- **Plan mode no longer fights the split (0.14.6)** — the plan review opening
+  its preview in the right sidebar used to move the whole canvas onto that
+  column (the column probe sampled a pane's own scroller and the widest-column
+  fallback preferred the wider preview column). The canvas now stays on the
+  conversation column, plan-review cards stay inside their pane, and their
+  buttons wrap instead of clipping in narrow panes.
+- **Visible file references (0.14.6)** — clicking a file or image reference in a
+  pane opens the preview in the right sidebar and says so ("Opened … in the
+  right sidebar"); a failure is reported and falls back to the plugin's own
+  resolver, and image attachments render instead of staying blank.
 - **Desktop-ready** — built for the DSH Desktop shell (`dsh-app://`), where the
   preload only runs in the top frame.
 - **Shared sidebar** — the stock sidebar follows the focused pane; drag a

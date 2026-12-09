@@ -1330,6 +1330,119 @@ test("Electron window-drag regions cannot eat pane header clicks", () => {
     "panel minimize must clear the in-flight flag when the column switch runs");
 });
 
+test("the conversation column probe ignores the split canvas and the details column", () => {
+  const client = read("client.js");
+  const source = read("src/client/navigation.js");
+  // Pure helpers exist and are wired into the live measurement.
+  for (const token of [
+    "function chooseConversationProbe(candidates)",
+    "function conversationProbeCandidates()",
+    "chooseConversationProbe(conversationProbeCandidates())",
+  ]) {
+    assert(source.includes(token), "missing column-probe support: " + token);
+  }
+  // A pane scroller must never act as the conversation probe: panes re-host the
+  // stock ChatView, and a probe inside our own canvas makes the measurement
+  // feed itself (the canvas is pinned wherever it already is).
+  assert(source.includes('node.closest(".dsv-overlay") !== null'),
+    "the probe must exclude scrollers that live inside the split canvas");
+  // A missing stock scroller (split panel selected) must not fall back to "the
+  // widest column": a wide plan/file preview wins that comparison and moves the
+  // whole canvas onto the right sidebar.
+  const select = source.slice(source.indexOf("function selectFrameColumns("), source.indexOf("function computeColumnBounds("));
+  assert(select.includes('if (center !== null && center.role === "details") center = null;'),
+    "a probe that lands in the details column must be rejected");
+  assert(select.includes('if (column.role === "details") continue;'),
+    "the widest-column fallback must never choose the details column");
+  assert(source.includes('role = "details"'),
+    "the frame snapshot must label the column carrying data-rightbar-col");
+  // The pure chooser keeps the first candidate outside the canvas.
+  assert(source.includes("if (candidate.inCanvas === true) continue;"),
+    "chooseConversationProbe must skip canvas candidates");
+  // Both helpers stay reachable from the read-only test seam.
+  for (const token of ["chooseConversationProbe,", "conversationProbeCandidates,"]) {
+    assert(client.includes(token), "test seam is missing " + token);
+  }
+});
+
+test("a pane can always be hard-reloaded, and a stale binding heals itself", () => {
+  const client = read("client.js");
+  const faces = read("src/client/faces.js");
+  const frame = read("src/client/pane-frame.js");
+  // The reload path drops every per-session resource and remounts the body.
+  for (const token of [
+    "function forceReloadPane(sessionId)",
+    "function forceReloadAllPanes()",
+    "function usePaneReloadEpoch(sessionId)",
+    "function forgetEntryStores(sessionId)",
+    "sessionFaceResolvers.delete(sessionId)",
+    "paneRetainFailures.delete(sessionId)",
+  ]) {
+    assert(faces.includes(token), "missing pane reload support: " + token);
+  }
+  // A bump must actually remount the pane body (a fresh kit, not a re-render).
+  assert(/key: "pane-body:" \+ String\(sessionId\)/.test(frame),
+    "the pane body must be keyed by its reload epoch");
+  // Header control + compact menu entry.
+  assert(frame.includes('actionButton("reload", t("reloadPane")'),
+    "the pane header must expose the reload control");
+  assert(frame.includes('menuItem("reload", t("reloadPane"), doReload)'),
+    "the compact pane menu must expose the reload control");
+  // Diagnostics/console API.
+  assert(client.includes("reloadPane(sessionId)") && client.includes("reloadAllPanes()"),
+    "the public diagnostics API must expose reloadPane/reloadAllPanes");
+  // Stale generations are adopted without user action.
+  for (const token of [
+    "function revalidatePaneBinding(sessionId)",
+    "record.publishFace(live)",
+    "try { revalidatePaneBinding(sessionId); } catch {}",
+    "bindMisses",
+  ]) {
+    assert(faces.includes(token), "missing stale-binding self-heal: " + token);
+  }
+  // A pane whose session window is not open retries its own open().
+  const renderers = read("src/client/pane-renderers.js");
+  assert(renderers.includes('openState === "open"'),
+    "the pane must watch the host session window state");
+  assert(renderers.includes("session.open()") && renderers.includes("PANE_OPEN_RETRY_LIMIT"),
+    "the pane must retry its own session window open, bounded");
+  assert(renderers.includes("notePaneSessionState(sessionId, openState, openError)"),
+    "the pane must publish the session window state for the header warning");
+  // Locale coverage for the recovery controls.
+  const zh = read("src/client/constants.js");
+  for (const key of ["reloadPane:", "reloaded:", "reloadFailed:", "sessionStale:", "fileOpened:", "fileOpenFailed:"]) {
+    assert(zh.split(key).length >= 3, "locale dictionaries must both define " + key);
+  }
+});
+
+test("file references in a pane always resolve somewhere visible", () => {
+  const source = read("src/client/navigation.js");
+  const renderers = read("src/client/pane-renderers.js");
+  // Stock address format and services, not an invented one.
+  for (const token of [
+    "const FILE_ADDRESS_PREFIX = \"dsh-resource://file/\";",
+    "function paneFileAddress(sessionId, cwd, path)",
+    "sidebarRight",
+    "openResource",
+    "function openPaneFile(sessionId, session, path, options)",
+    "function paneImageUrl(sessionId, attachment)",
+    "imageUrl",
+  ]) {
+    assert(source.includes(token), "missing in-pane file support: " + token);
+  }
+  // The pane wraps the stock face: the click ends in a toast either way, and a
+  // capture-level failure still falls back to our own resolver.
+  assert(renderers.includes("const injectedOpenFile = extra.openFile;"),
+    "the pane must keep the stock openFile behind its own wrapper");
+  assert(renderers.includes("openPaneFile(prepared.kit.sessionId, session, path, options)"),
+    "a missing openFile face must fall back to the plugin resolver");
+  assert(renderers.includes("paneImageUrl(prepared.kit.sessionId, attachment)"),
+    "a missing loadImage face must fall back to the conversation image URL");
+  // Image attachments used to resolve to null (empty boxes) in panes.
+  assert(!/\.loadImage = \(\) => Promise\.resolve\(null\)/.test(renderers),
+    "the pane must not stub loadImage to null");
+});
+
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length > 0) {
   for (const failure of failures) console.error(`FAILED: ${failure.name}\n${failure.error.stack}`);

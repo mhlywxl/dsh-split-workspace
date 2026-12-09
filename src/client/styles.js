@@ -811,6 +811,46 @@
       font-size: 13px; font-weight: 500; line-height: 18px;
       color: var(--dsw-alias-label-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
+    /* Stale-session warning: the host says this pane's session window is not
+       open, so the pane cannot follow new output. A quiet amber glyph that
+       reloads the pane when clicked (the recovery is the ⟳ control, not an
+       error dialog). */
+    .dsv-pane-warn {
+      flex: none; display: inline-flex; align-items: center; justify-content: center;
+      width: 18px; height: 18px; margin-right: 4px; padding: 0;
+      border: none; border-radius: 6px; cursor: pointer;
+      background: var(--dsw-alias-state-warn-tertiary, rgba(217, 145, 22, .16));
+      color: var(--dsw-alias-state-warn-primary, #b26a00);
+      font-size: 12px; line-height: 18px;
+      -webkit-app-region: no-drag;
+    }
+    .dsv-pane-warn:hover { background: var(--dsw-alias-state-warn-secondary, rgba(217, 145, 22, .26)); }
+    .dsv-pane-warn:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary, #4d6bfe); outline-offset: 1px; }
+    /* Narrow panes can host the stock composer-chain takeovers (plan review,
+       question / approval cards) because every pane re-hosts the real input
+       chain. Those cards are designed for the full conversation column and keep
+       their verdict buttons on one rigid row, which OVERFLOWS and clips the
+       primary action as soon as a pane is ~260px wide (two-column split with a
+       preview open). Let the footer and its action row wrap, and align the card
+       with the pane's own composer inset instead of the stock 32px band. */
+    .dsv-pane [data-plan-review-key],
+    .dsv-pane [data-question-key] {
+      padding-left: calc(var(--dsh-composer-side-clearance, 16px) + 4px);
+      padding-right: calc(var(--dsh-composer-side-clearance, 16px) + 4px);
+    }
+    .dsv-pane [data-plan-review-key] > section,
+    .dsv-pane [data-question-key] > section { max-width: 100%; }
+    .dsv-pane [data-plan-review-key] > section > div:last-child {
+      flex-wrap: wrap; row-gap: 6px;
+    }
+    .dsv-pane [data-plan-review-key] > section > div:last-child > div:last-child {
+      flex-wrap: wrap; justify-content: flex-end; row-gap: 6px;
+    }
+    /* The plan strip's "view full text" link and its title must be able to
+       shrink (a 260px pane truncated them into a hard clip before). */
+    .dsv-pane [data-plan-review-key] > section > div:first-child { min-width: 0; }
+    .dsv-pane [data-plan-review-key] > section > div:first-child > div { min-width: 0; }
+    .dsv-pane [data-plan-review-key] > section > div:nth-child(2) { min-width: 0; }
     .dsv-pane.dsv-compact .dsv-pane-title { flex: 1 1 auto; width: auto; max-width: none; }
     .dsv-pane.dsv-compact .dsv-pane-cwd { display: none; }
     /* The blank stretch between the title and the action cluster is a drag

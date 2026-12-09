@@ -517,6 +517,7 @@
       clearRetainFailure(sessionId);
       paneChatStores.delete(sessionId);
       paneImageIntake.delete(sessionId);
+      paneSessionStates.delete(sessionId);
       paneDebug.faces[sessionId] = undefined;
       try { delete paneDebug.faces[sessionId]; } catch {}
       if (rootPendingBySession.has(sessionId)) setRootPending(sessionId, undefined);
@@ -540,6 +541,220 @@
 
     function paneInTree(sessionId) {
       try { return findLeafNode(treeStore.getSnapshot().root, sessionId) !== null; } catch { return false; }
+    }
+
+    // ---------------------------------------------------------------------
+    // per-pane hard reload ("重新加载这个会话")
+    //
+    // A pane re-hosts the stock ChatView/composer OUTSIDE the slot renderer, so
+    // it owns pieces the stock page recreates by itself:
+    //   * the retained SessionReference + the bound session generation,
+    //   * the session's history/stream WINDOW (`session.open()`),
+    //   * the captured kit (inject faces, entry stores, editor guard, the
+    //     per-pane chat store).
+    // When any of those dies (a transient open error, a generation replaced
+    // while the pane kept the old face, a captured face that stopped matching)
+    // the pane can keep painting its last snapshot forever: the host keeps
+    // producing output, the stock view behind the overlay keeps receiving it,
+    // and the pane does not. Leaving and re-entering split view does NOT help
+    // while the canvas is warm-held (WARM_HIDE_MS): the panes stay mounted, with
+    // the same dead state. Only tearing the panes down (reset) rebuilt them.
+    //
+    // Two answers, both below:
+    //   1. an epoch store + forceReloadPane(): drop EVERY per-session resource
+    //      and remount that pane's subtree once (`key` on the pane body), which
+    //      re-retains the session, re-opens its window and re-captures the kit;
+    //   2. revalidatePaneBinding(): the cheap self-heal the pane runs whenever
+    //      the session list ticks — it adopts a REPLACED session generation and
+    //      re-retains a reference that was released behind the pane's back.
+    // ---------------------------------------------------------------------
+
+    /** sessionId -> monotonically increasing remount epoch. */
+    const paneReloadEpochs = new Map();
+    const paneReloadListeners = new Set();
+    function paneReloadEpoch(sessionId) {
+      return paneReloadEpochs.get(sessionId) || 0;
+    }
+    function paneReloadSubscribe(listener) {
+      if (typeof listener !== "function") return () => {};
+      paneReloadListeners.add(listener);
+      return () => { paneReloadListeners.delete(listener); };
+    }
+    function notePaneReload(sessionId) {
+      const next = paneReloadEpoch(sessionId) + 1;
+      if (paneReloadEpochs.size > 64 && !paneReloadEpochs.has(sessionId)) paneReloadEpochs.clear();
+      paneReloadEpochs.set(sessionId, next);
+      for (const listener of [...paneReloadListeners]) {
+        try { listener(sessionId); } catch {}
+      }
+      return next;
+    }
+    // ---- per-pane session-window health (header warning + diagnostics) ------
+    // `openState` is the host's own history/stream window state for a session.
+    // A pane whose window is not open cannot follow new output, so the header
+    // says so and points at the ⟳ control instead of leaving the reader to
+    // guess why the conversation stopped moving.
+    const paneSessionStates = new Map();
+    const paneSessionStateListeners = new Set();
+
+    function notePaneSessionState(sessionId, openState, message) {
+      if (typeof sessionId !== "string" || sessionId === "") return;
+      const previous = paneSessionStates.get(sessionId);
+      const next = {
+        openState: typeof openState === "string" ? openState : null,
+        message: message === null || message === undefined ? null : String(message).slice(0, 200),
+      };
+      if (previous !== undefined && previous.openState === next.openState && previous.message === next.message) return;
+      if (paneSessionStates.size > 64 && previous === undefined) paneSessionStates.clear();
+      paneSessionStates.set(sessionId, next);
+      for (const listener of [...paneSessionStateListeners]) {
+        try { listener(); } catch {}
+      }
+    }
+    function paneSessionState(sessionId) {
+      const state = paneSessionStates.get(sessionId);
+      return state === undefined ? null : state;
+    }
+    function usePaneSessionState(sessionId) {
+      const subscribe = React.useCallback((listener) => {
+        paneSessionStateListeners.add(listener);
+        return () => { paneSessionStateListeners.delete(listener); };
+      }, []);
+      const read = React.useCallback(() => paneSessionState(sessionId), [sessionId]);
+      return React.useSyncExternalStore(subscribe, read, read);
+    }
+
+    /** The pane body subscribes to its own epoch; a bump remounts it. */
+    function usePaneReloadEpoch(sessionId) {
+      const subscribe = React.useCallback((listener) => paneReloadSubscribe(() => listener()), []);
+      const read = React.useCallback(() => paneReloadEpoch(sessionId), [sessionId]);
+      return React.useSyncExternalStore(subscribe, read, read);
+    }
+
+    /** Drop the entry stores a pane minted for this session (renderer parity
+        instances: chat view state, turn-process expansion, …). They are this
+        plugin's own instances, so a reload really can start from zero. */
+    function forgetEntryStores(sessionId) {
+      if (typeof sessionId !== "string" || sessionId === "") return;
+      const keys = [sessionId, "session-" + sessionId];
+      for (const bySession of entryStoreCache.values()) {
+        for (const key of keys) {
+          try { bySession.delete(key); } catch {}
+        }
+      }
+    }
+
+    /** Hard-reload one pane: release every resource it staged and remount it. */
+    function forceReloadPane(sessionId) {
+      if (typeof sessionId !== "string" || sessionId === "") return false;
+      // Stop live panes from keeping the old generation alive: disposePane is
+      // the same teardown a closed pane runs (reference, resolver, editor
+      // guard, chat store, intake, pending probe, typing subscription).
+      try { disposePane(sessionId); } catch {}
+      for (const timer of [paneDisposeChecks.get(sessionId)]) {
+        if (timer === undefined) continue;
+        try { window.clearTimeout(timer); } catch {}
+        paneDisposeChecks.delete(sessionId);
+      }
+      forgetEntryStores(sessionId);
+      // The transcript should come back pinned to the tail, not to a position
+      // remembered from the stale render.
+      try { chatScrollMemory.delete(sessionId); } catch {}
+      // A fresh resolver so the next mount re-retains instead of replaying the
+      // previous attempt's exhausted state.
+      const previous = sessionFaceResolvers.get(sessionId);
+      if (previous !== undefined) {
+        try { previous.dispose(); } catch {}
+        sessionFaceResolvers.delete(sessionId);
+      }
+      paneRetainFailures.delete(sessionId);
+      paneKitWarned.delete(sessionId);
+      notePaneReload(sessionId);
+      return true;
+    }
+
+    /** Hard-reload every pane of the split (diagnostics + the pane menu). */
+    function forceReloadAllPanes() {
+      let ids = [];
+      try { ids = treeStore.leafIds(); } catch { ids = []; }
+      let count = 0;
+      for (const id of ids) {
+        if (forceReloadPane(id)) count += 1;
+      }
+      return count;
+    }
+
+    /** Cheap pane self-heal, run whenever the session list ticks (see
+        useSessionFace). Two failure shapes:
+          * the retained SessionReference was released behind the pane's back
+            (another feature dropped it, a tree mutation swept it, an upstream
+            generation ended) → the pane must retain again, or its faces stay
+            attached to a dead generation;
+          * the session object itself was REPLACED (retire + re-materialize
+            creates a brand-new Session) → the pane's kit is bound to the old
+            one and can never see new output.
+        Returns the live session face the pane should use, or undefined while a
+        re-retain is in flight. Never throws. */
+    function revalidatePaneBinding(sessionId) {
+      try {
+        // Legacy compositions (0.1.x) have no retained-generation model: the
+        // binding may legitimately resolve to nothing at any moment, and
+        // clearing the face there would flicker every pane to "loading" on each
+        // list tick. Only hosts that DO expose `sessions.binding()` can go stale
+        // this way.
+        if (sessionsService === undefined || sessionsService === null || typeof sessionsService.binding !== "function") {
+          const legacy = sessionFaceResolvers.get(sessionId);
+          return legacy !== undefined ? legacy.face : undefined;
+        }
+        const record = sessionFaceResolvers.get(sessionId);
+        const reference = paneSessionReferences.get(sessionId);
+        if (reference !== undefined) {
+          try {
+            // ClientSessionReference throws once released.
+            void reference.binding;
+          } catch {
+            paneSessionReferences.delete(sessionId);
+            noteRetainFailure(sessionId, "SessionReference was released outside the pane; re-retaining");
+          }
+        }
+        const live = bindSessionFace(sessionId);
+        if (live !== undefined && live !== null) {
+          if (record !== undefined) record.bindMisses = 0;
+          if (record !== undefined && record.face !== live) {
+            record.face = live;
+            if (typeof record.publishFace === "function") record.publishFace(live);
+            notePaneFace(sessionId, {
+              path: "revalidated",
+              attempts: 0,
+              lastRetainError: null,
+              reference: paneSessionReferences.has(sessionId),
+              hasSession: true,
+            });
+            try {
+              console.info(LOG_PREFIX + " re-bound pane session " + String(sessionId)
+                + " to its current generation (the previous binding was replaced upstream).");
+            } catch {}
+          }
+          return live;
+        }
+        // No live binding: either we no longer hold a reference (re-retain) or
+        // the catalog has not materialized it yet (the retry driver covers it).
+        // A single undefined sample is not evidence — the catalog legitimately
+        // blips during a reload — so only TWO consecutive misses drop the face.
+        if (record !== undefined && record.face !== undefined) {
+          record.bindMisses = (record.bindMisses || 0) + 1;
+          if (record.bindMisses >= 2) {
+            record.bindMisses = 0;
+            record.face = undefined;
+            if (typeof record.publishFace === "function") record.publishFace(undefined);
+          }
+        }
+        if (paneSessionReferences.get(sessionId) === undefined) ensureSessionReference(sessionId);
+        if (record !== undefined && typeof record.nudge === "function") record.nudge();
+        return undefined;
+      } catch {
+        return undefined;
+      }
     }
 
     /** Dispose only when the session is neither in the tree nor mounted. */
@@ -809,6 +1024,9 @@
         timer: 0,
         cancelled: false,
         warned: false,
+        // Consecutive `sessions.binding()` misses while a face is bound; see
+        // revalidatePaneBinding (two misses drop a stale face).
+        bindMisses: 0,
       };
       const delayFor = (attempt) => {
         if (configured !== null) return attempt < configured.length ? configured[attempt] : null;
@@ -947,6 +1165,13 @@
         };
       };
       record.getSnapshot = () => record.snapshot;
+      /** Adopt a DIFFERENT live session face (generation replaced upstream).
+          The snapshot object is replaced too, so the reactive hooks re-render. */
+      record.publishFace = (face) => {
+        if (record.cancelled) return;
+        if (record.snapshot.face === face && record.snapshot.loading !== true) return;
+        publish({ face, loading: false, exhausted: false, attempts: 0, lastError: null });
+      };
       record.dispose = () => {
         record.cancelled = true;
         if (record.timer !== 0) {
@@ -990,6 +1215,10 @@
       const listSnapshot = useSessionsList();
       React.useEffect(() => {
         if (listSnapshot !== null && listSnapshot !== undefined) sessionFaceResolver(sessionId).nudge();
+        // A session-list tick is also the cheapest moment to notice that the
+        // pane's binding went stale (generation replaced / reference dropped):
+        // re-binding here is what lets a pane recover WITHOUT the reload button.
+        try { revalidatePaneBinding(sessionId); } catch {}
       }, [listSnapshot, sessionId]);
       return status.face;
     }

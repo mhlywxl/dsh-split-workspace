@@ -119,9 +119,11 @@
         };
       }, []);
       const narrow = paneSize.w > 0 && paneSize.w < 560;
-      // Below this width the six header actions no longer fit: collapse them
-      // into one ⋯ button that opens a menu. The title keeps the row.
-      const compactHeader = paneSize.w > 0 && paneSize.w < 320;
+      // Below this width the header actions no longer fit beside the title:
+      // collapse them into one ⋯ button that opens a menu. The threshold moved
+      // 320 → 360 when the ⟳ reload control joined the row (seven buttons now),
+      // so a pane at 320–360px keeps a readable title instead of a squeezed one.
+      const compactHeader = paneSize.w > 0 && paneSize.w < 360;
       const [menuOpen, setMenuOpen] = React.useState(false);
       React.useEffect(() => {
         if (!menuOpen) return undefined;
@@ -138,6 +140,20 @@
         if (!compactHeader) setMenuOpen(false);
       }, [compactHeader]);
       const shortPane = paneSize.h === 0 ? false : shortRef.current;
+      // Hard reload of THIS pane: see forceReloadPane(). The epoch remounts the
+      // pane body, so every captured face is rebuilt and the session's window is
+      // reopened — the manual escape hatch for a pane that stopped following its
+      // session while the host kept producing output.
+      const reloadEpoch = usePaneReloadEpoch(sessionId);
+      // Host-reported session window state: when it is not "open" this pane
+      // cannot follow the conversation, so the header shows the recovery hint
+      // instead of silently freezing (see ChatPane's openState effect).
+      const sessionState = usePaneSessionState(sessionId);
+      // Only the host's explicit FAILURE state earns the warning: `cold` and
+      // `loading` are normal during a mount and would flash an amber badge on
+      // every pane open.
+      const sessionStale = sessionState !== null && sessionState !== undefined
+        && sessionState.openState === "error";
       // explicit mode lives in the module store so the Alt+T chord can
       // toggle the focused pane from the window keydown path; subscribing
       // re-renders this pane only when some pane's mode changes
@@ -500,6 +516,12 @@
         } catch { showPaneToast(t("copyFailed")); }
       };
       const doHelp = () => openHelp();
+      const doReload = () => {
+        setMenuOpen(false);
+        let ok = false;
+        try { ok = forceReloadPane(sessionId); } catch { ok = false; }
+        showPaneToast(t(ok ? "reloaded" : "reloadFailed"), true);
+      };
       const doSplit = (dir, anchor) => pickerFor(sessionId, dir, anchor);
       const doClose = () => onClose(sessionId);
       const actionButton = (key, label, glyph, onClick) => h("button", {
@@ -524,6 +546,7 @@
       };
       const actionButtons = appWindow === true
         ? [
+          actionButton("reload", t("reloadPane"), h(ReloadIcon, { size: 14 }), doReload),
           actionButton("copy", t("copy"), "⧉", doCopy),
           actionButton("help", t("helpOpen"), "?", doHelp),
           actionButton("fullscreen", t("standaloneFullscreen"), "⛶", doFullscreen),
@@ -533,6 +556,7 @@
         ]
         : standalone === true
         ? [
+          actionButton("reload", t("reloadPane"), h(ReloadIcon, { size: 14 }), doReload),
           actionButton("copy", t("copy"), "⧉", doCopy),
           actionButton("help", t("helpOpen"), "?", doHelp),
           actionButton("fullscreen", t("standaloneFullscreen"), "⛶", doFullscreen),
@@ -540,11 +564,15 @@
         : floating === true
         ? [
           actionButton("dock", t("floatDock"), "⇲", () => { dockFloatToSplit(sessionId); }),
+          actionButton("reload", t("reloadPane"), h(ReloadIcon, { size: 14 }), doReload),
           actionButton("help", t("helpOpen"), "?", doHelp),
           actionButton("close", t("floatClose"), h(CloseIcon, { size: 14 }), () => { closeFloatWindow(sessionId); }),
         ]
         : [
           actionButton("maximize", maximized ? t("restore") : t("maximize"), maximized ? "⤡" : "⤢", doMaximize),
+          // Reload sits right next to the title-side controls: it is the
+          // recovery control, not a pane-management one.
+          actionButton("reload", t("reloadPane"), h(ReloadIcon, { size: 14 }), doReload),
           actionButton("copy", t("copy"), "⧉", doCopy),
           actionButton("help", t("helpOpen"), "?", doHelp),
           actionButton("splitRight", t("splitRight"), h(SplitIconV, { size: 15 }), (event) => doSplit("h", event.currentTarget)),
@@ -771,6 +799,17 @@
                 "aria-label": t("renameHint"),
               })
             : h("span", { className: "dsv-pane-title" },
+                sessionStale ? h("button", {
+                  type: "button",
+                  className: "dsv-pane-warn",
+                  title: (sessionState.message ? sessionState.message + "\n" : "") + t("sessionStale"),
+                  "aria-label": t("sessionStale"),
+                  "data-dsv-session-state": String(sessionState.openState),
+                  onClick: (event) => {
+                    event.stopPropagation();
+                    doReload();
+                  },
+                }, "⟳") : null,
                 h("span", {
                   className: "dsv-pane-title-text dsv-pane-title-edit",
                   title: t("renameHint"),
@@ -800,7 +839,14 @@
               }, "⋯")
             : actionButtons,
         ) : null,
-        h(ChatPane, { sessionId, session, narrow, summary, composerMode, onToggleComposerMode: toggleComposerMode, toggleNode: composerMode === "tui" ? modeBtnNode : null }),
+        h(ChatPane, {
+          // A hard reload remounts the pane body: every captured face, store and
+          // session window is rebuilt from the live generation.
+          key: "pane-body:" + String(sessionId) + ":" + String(reloadEpoch),
+          sessionId, session, narrow, summary, composerMode,
+          onToggleComposerMode: toggleComposerMode,
+          toggleNode: composerMode === "tui" ? modeBtnNode : null,
+        }),
         composerMode !== "tui" && chrome !== false && !modeBtnInHeader ? h("button", {
           type: "button",
           className: "dsv-mode-btn",
@@ -817,6 +863,7 @@
           onPointerDown: (event) => event.stopPropagation(),
         },
           ...(appWindow === true ? [
+            menuItem("reload", t("reloadPane"), doReload),
             menuItem("copy", t("copy"), () => { setMenuOpen(false); doCopy(); }),
             menuItem("help", t("helpOpen"), () => { setMenuOpen(false); doHelp(); }),
             menuItem("fullscreen", t("standaloneFullscreen"), () => { setMenuOpen(false); doFullscreen(); }),
@@ -824,15 +871,18 @@
             menuItem("maximize", appWindowMaximized === true ? t("restore") : t("maximize"), () => { setMenuOpen(false); toggleMaximizeAppWindow(); }),
             menuItem("close", t("independentClose"), () => { setMenuOpen(false); closeAppWindow(); }, true),
           ] : standalone === true ? [
+            menuItem("reload", t("reloadPane"), doReload),
             menuItem("copy", t("copy"), () => { setMenuOpen(false); doCopy(); }),
             menuItem("help", t("helpOpen"), () => { setMenuOpen(false); doHelp(); }),
             menuItem("fullscreen", t("standaloneFullscreen"), () => { setMenuOpen(false); doFullscreen(); }),
           ] : floating === true ? [
             menuItem("dock", t("floatDock"), () => { setMenuOpen(false); dockFloatToSplit(sessionId); }),
+            menuItem("reload", t("reloadPane"), doReload),
             menuItem("help", t("helpOpen"), () => { setMenuOpen(false); doHelp(); }),
             menuItem("close", t("floatClose"), () => { setMenuOpen(false); closeFloatWindow(sessionId); }, true),
           ] : [
             menuItem("maximize", maximized ? t("restore") : t("maximize"), () => { setMenuOpen(false); doMaximize(); }),
+            menuItem("reload", t("reloadPane"), doReload),
             menuItem("copy", t("copy"), () => { setMenuOpen(false); doCopy(); }),
             menuItem("help", t("helpOpen"), () => { setMenuOpen(false); doHelp(); }),
             menuItem("splitRight", t("splitRight"), (event) => { doSplit("h", event.currentTarget); setMenuOpen(false); }),

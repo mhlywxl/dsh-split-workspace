@@ -614,8 +614,42 @@
         } catch {}
       };
       if (extra.forkAt === undefined) extra.forkAt = () => {};
-      if (extra.openFile === undefined) extra.openFile = () => Promise.resolve(null);
-      if (extra.loadImage === undefined) extra.loadImage = () => Promise.resolve(null);
+      // File references: the entry inject normally carries the stock openFile /
+      // loadImage, but a capture that misses them used to hand the pane a
+      // resolved `null` — a file chip click in a pane then did nothing at all
+      // and image attachments stayed empty boxes. Fall back to the same public
+      // services the stock implementations use (see openPaneFile / paneImageUrl).
+      // Either way the pane uses its own wrapper: the stock face is kept (it is
+      // the authoritative implementation), but the click now always ends in a
+      // visible outcome — a preview in the right sidebar plus one short toast
+      // saying where it went, or an explicit failure.
+      const injectedOpenFile = extra.openFile;
+      extra.openFile = (path, options) => {
+        const run = typeof injectedOpenFile === "function"
+          ? Promise.resolve().then(() => injectedOpenFile(path, options))
+          : Promise.resolve(null);
+        return run.then(
+          (value) => {
+            try {
+              const name = String(path).split(/[/\\]/).pop() || String(path);
+              showPaneToast(t("fileOpened", { name }), true);
+            } catch {}
+            return value;
+          },
+          (error) => {
+            try {
+              console.warn("[dsh-split-workspace] file preview failed:", String(error).slice(0, 160));
+              showPaneToast(t("fileOpenFailed"), true);
+            } catch {}
+            // Fall back to our own resolver so a capture-level failure still
+            // lands somewhere instead of swallowing the click.
+            return openPaneFile(prepared.kit.sessionId, session, path, options).catch(() => null);
+          },
+        );
+      };
+      if (extra.loadImage === undefined) {
+        extra.loadImage = (attachment) => paneImageUrl(prepared.kit.sessionId, attachment);
+      }
       // Required props of the stock ChatView (0.2.0 AND 0.2.1 destructure them
       // unconditionally): the plugin never supplied them, so an in-pane
       // "load through" / external-link click threw into the pane boundary and
@@ -1899,6 +1933,48 @@
           if (result !== undefined && result !== null && typeof result.catch === "function") result.catch(() => {});
         } catch {}
       }, [session]);
+
+      // Session-window liveness. `openState` is the host's own view of this
+      // session's history/stream window (`cold` | `loading` | `open` | `error`).
+      // A pane that ends up NOT open is frozen at whatever it last painted: the
+      // host keeps producing output, but the pane's window never follows and
+      // nothing in the pane ever retries (the stock page remounts on selection;
+      // a warm-held pane does not). Re-arm `open()` with backoff, and publish
+      // the state so the pane header can offer the ⟳ reload control.
+      const openState = useSession((snapshot) => (snapshot !== null && snapshot !== undefined ? snapshot.openState : undefined));
+      const openError = useSession((snapshot) => {
+        if (snapshot === null || snapshot === undefined) return null;
+        const failure = snapshot.openError;
+        if (failure === null || failure === undefined) return null;
+        return typeof failure.message === "string" ? failure.message : String(failure);
+      });
+      React.useEffect(() => {
+        notePaneSessionState(sessionId, openState, openError);
+      }, [sessionId, openState, openError]);
+      React.useEffect(() => {
+        if (session === undefined || session === null) return undefined;
+        if (typeof session.open !== "function") return undefined;
+        if (openState === "open") return undefined;
+        // Bounded: a session that is genuinely gone (or a host without the
+        // window API) must not spin. The ⟳ button stays available either way.
+        let cancelled = false;
+        let attempt = 0;
+        let timer = 0;
+        const retry = () => {
+          if (cancelled) return;
+          attempt += 1;
+          try {
+            const result = session.open();
+            if (result !== undefined && result !== null && typeof result.catch === "function") result.catch(() => {});
+          } catch {}
+          if (attempt < PANE_OPEN_RETRY_LIMIT) timer = window.setTimeout(retry, 900 * attempt);
+        };
+        timer = window.setTimeout(retry, openState === "error" ? 500 : 1400);
+        return () => {
+          cancelled = true;
+          if (timer !== 0) { try { window.clearTimeout(timer); } catch {} }
+        };
+      }, [session, openState]);
 
       if (session === undefined || session === null) {
         const stillRetrying = faceStatus !== undefined && faceStatus !== null

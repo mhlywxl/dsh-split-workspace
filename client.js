@@ -80,7 +80,7 @@ window.__ModuleLoader__.load({
     // ---------------------------------------------------------------------
 
     const PLUGIN_ID = "dsh-split-workspace";
-    const PLUGIN_VERSION = "0.14.5";
+    const PLUGIN_VERSION = "0.14.6";
     const LOG_PREFIX = "[dsh-split-workspace]";
     const TREE_KEY = "dsh.split-workspace.tree.v1";
     const OPEN_KEY = "dsh.split-workspace.open.v2";
@@ -647,6 +647,9 @@ window.__ModuleLoader__.load({
         0.2.1-rc.2 signed off by the release verifier on the isolated real
         0.2.1 desktop host (docs/VERIFICATION-2026-10-19.md). */
     const TESTED_RELEASES = ["0.2.0-rc.2", "0.2.1-rc.2", "0.2.2-rc.3"];
+    /** Bounded self-heal attempts for a pane whose session window is not open
+        (cold / loading / error). See ChatPane's openState effect. */
+    const PANE_OPEN_RETRY_LIMIT = 4;
     /** The conversation column must be at least this big to be usable. */
     const COLUMN_MIN_WIDTH = 360;
     const COLUMN_MIN_HEIGHT = 240;
@@ -687,6 +690,12 @@ window.__ModuleLoader__.load({
       copy: "Copy session id and title",
       copied: "Session id and title copied",
       copyFailed: "Could not copy",
+      reloadPane: "Reload this conversation",
+      reloaded: "Conversation reloaded",
+      reloadFailed: "Could not reload this conversation",
+      sessionStale: "This pane is not following the conversation — click ⟳ to reload it",
+      fileOpened: "Opened {name} in the right sidebar",
+      fileOpenFailed: "Could not open that file preview",
       splitRight: "Split right",
       splitDown: "Split down",
       closePane: "Close pane",
@@ -723,7 +732,7 @@ window.__ModuleLoader__.load({
       helpOpen: "Split view help",
       helpClose: "Close",
       helpShortcuts: "Shortcuts",
-      helpGestures: "Use the sidebar-footer split menu (Add split / Exit split / Minimize / Reset split) or drag a conversation from the sidebar onto the page to start a split. Open a conversation's session menu (its row ⋯ button, or right-click on DSH builds that have a session right-click menu) for Add to split / Leave split / Enter floating window; a floating window's Dock to split button puts it back. Drag a pane by its header to move it: its slot closes and a dashed hole previews where it will land. Drag the dividers to resize. ✕ closes a pane.",
+      helpGestures: "Use the sidebar-footer split menu (Add split / Exit split / Minimize / Reset split) or drag a conversation from the sidebar onto the page to start a split. Open a conversation's session menu (its row ⋯ button, or right-click on DSH builds that have a session right-click menu) for Add to split / Leave split / Enter floating window; a floating window's Dock to split button puts it back. Drag a pane by its header to move it: its slot closes and a dashed hole previews where it will land. Drag the dividers to resize. ✕ closes a pane. ⟳ in a pane header reloads that conversation (it releases and re-opens the pane's session resources) when the pane stops following new output.",
       helpDisable: "Disable split view: run window.__dshSplitWorkspace.setEnabled(false), or set localStorage 'dsh.split-workspace.enabled.v1' to \"0\". Reset the layout: window.__dshSplitWorkspace.reset().",
       helpDiagnostics: "Diagnostics: window.__dshSplitWorkspace.health() — see the README section “Safety, recovery and diagnostics”.",
       helpRestart: "If an update or a full-restart change does not take effect, open the split menu and choose “Restart DSH” (Desktop), or quit DSH and open it again. Installed plugins are normally loaded live by DSH's HMR; the restart entry is the fallback.",
@@ -858,6 +867,12 @@ window.__ModuleLoader__.load({
       copy: "复制会话 id 和标题",
       copied: "已复制会话 id 和标题",
       copyFailed: "复制失败",
+      reloadPane: "重新加载这个会话",
+      reloaded: "已重新加载会话",
+      reloadFailed: "重新加载会话失败",
+      sessionStale: "该面板没有跟随会话更新 — 点击 ⟳ 重新加载",
+      fileOpened: "已在右侧栏打开 {name}",
+      fileOpenFailed: "无法打开该文件预览",
       splitRight: "向右分屏",
       splitDown: "向下分屏",
       closePane: "关闭面板",
@@ -894,7 +909,7 @@ window.__ModuleLoader__.load({
       helpOpen: "分屏帮助",
       helpClose: "关闭",
       helpShortcuts: "快捷键",
-      helpGestures: "点击侧边栏底部的分屏按钮打开菜单（添加分屏 / 退出分屏 / 最小化分屏 / 重置分屏），或从左侧会话列表把对话拖到页面即可分屏；打开会话行的「⋯」菜单（有会话右键菜单的 DSH 版本也可以右键）可加入 / 退出分屏，也可以“进入浮窗”把会话变成独立浮窗（浮窗标题栏的“回到分屏”可放回）。拖住面板标题栏可移动面板：原位置收起，虚线空位预览落点。拖动分隔条可调整大小，✕ 关闭面板。",
+      helpGestures: "点击侧边栏底部的分屏按钮打开菜单（添加分屏 / 退出分屏 / 最小化分屏 / 重置分屏），或从左侧会话列表把对话拖到页面即可分屏；打开会话行的「⋯」菜单（有会话右键菜单的 DSH 版本也可以右键）可加入 / 退出分屏，也可以“进入浮窗”把会话变成独立浮窗（浮窗标题栏的“回到分屏”可放回）。拖住面板标题栏可移动面板：原位置收起，虚线空位预览落点。拖动分隔条可调整大小，✕ 关闭面板。窗格停止跟随新输出时，标题栏的 ⟳（重新加载这个会话）会释放并重新打开该窗格的会话资源。",
       helpDisable: "停用分屏：运行 window.__dshSplitWorkspace.setEnabled(false)，或将 localStorage 'dsh.split-workspace.enabled.v1' 设为 \"0\"。重置布局：window.__dshSplitWorkspace.reset()。",
       helpDiagnostics: "诊断：window.__dshSplitWorkspace.health() — 详见 README“安全性、恢复与诊断”。",
       helpRestart: "如果更新或需要完整重启的更改没有生效，可打开分屏菜单选择“重启 DSH”（桌面版），或退出 DSH 后重新打开。DSH 的 HMR 通常会自动加载已安装的插件；重启入口是兜底方案。",
@@ -1822,6 +1837,46 @@ window.__ModuleLoader__.load({
       font-size: 13px; font-weight: 500; line-height: 18px;
       color: var(--dsw-alias-label-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
+    /* Stale-session warning: the host says this pane's session window is not
+       open, so the pane cannot follow new output. A quiet amber glyph that
+       reloads the pane when clicked (the recovery is the ⟳ control, not an
+       error dialog). */
+    .dsv-pane-warn {
+      flex: none; display: inline-flex; align-items: center; justify-content: center;
+      width: 18px; height: 18px; margin-right: 4px; padding: 0;
+      border: none; border-radius: 6px; cursor: pointer;
+      background: var(--dsw-alias-state-warn-tertiary, rgba(217, 145, 22, .16));
+      color: var(--dsw-alias-state-warn-primary, #b26a00);
+      font-size: 12px; line-height: 18px;
+      -webkit-app-region: no-drag;
+    }
+    .dsv-pane-warn:hover { background: var(--dsw-alias-state-warn-secondary, rgba(217, 145, 22, .26)); }
+    .dsv-pane-warn:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary, #4d6bfe); outline-offset: 1px; }
+    /* Narrow panes can host the stock composer-chain takeovers (plan review,
+       question / approval cards) because every pane re-hosts the real input
+       chain. Those cards are designed for the full conversation column and keep
+       their verdict buttons on one rigid row, which OVERFLOWS and clips the
+       primary action as soon as a pane is ~260px wide (two-column split with a
+       preview open). Let the footer and its action row wrap, and align the card
+       with the pane's own composer inset instead of the stock 32px band. */
+    .dsv-pane [data-plan-review-key],
+    .dsv-pane [data-question-key] {
+      padding-left: calc(var(--dsh-composer-side-clearance, 16px) + 4px);
+      padding-right: calc(var(--dsh-composer-side-clearance, 16px) + 4px);
+    }
+    .dsv-pane [data-plan-review-key] > section,
+    .dsv-pane [data-question-key] > section { max-width: 100%; }
+    .dsv-pane [data-plan-review-key] > section > div:last-child {
+      flex-wrap: wrap; row-gap: 6px;
+    }
+    .dsv-pane [data-plan-review-key] > section > div:last-child > div:last-child {
+      flex-wrap: wrap; justify-content: flex-end; row-gap: 6px;
+    }
+    /* The plan strip's "view full text" link and its title must be able to
+       shrink (a 260px pane truncated them into a hard clip before). */
+    .dsv-pane [data-plan-review-key] > section > div:first-child { min-width: 0; }
+    .dsv-pane [data-plan-review-key] > section > div:first-child > div { min-width: 0; }
+    .dsv-pane [data-plan-review-key] > section > div:nth-child(2) { min-width: 0; }
     .dsv-pane.dsv-compact .dsv-pane-title { flex: 1 1 auto; width: auto; max-width: none; }
     .dsv-pane.dsv-compact .dsv-pane-cwd { display: none; }
     /* The blank stretch between the title and the action cluster is a drag
@@ -2620,6 +2675,22 @@ window.__ModuleLoader__.load({
       );
     }
 
+    /** Pane hard-reload glyph: a full circular refresh arrow (drawn, not the
+        U+21BB character, which renders as tofu on some Windows fonts). */
+    function ReloadIcon({ size }) {
+      const s = size || 14;
+      return h(
+        "svg",
+        {
+          viewBox: "0 0 16 16", width: s, height: s, fill: "none",
+          stroke: "currentColor", strokeWidth: 1.5,
+          strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true,
+        },
+        h("path", { d: "M13.2 7.1A5.3 5.3 0 1 0 12 11.6" }),
+        h("path", { d: "M13.4 2.6v4.6H8.8" }),
+      );
+    }
+
     /** Session-context-menu glyphs, all drawn in the same 16px frame and in
         currentColor so the stock menu's hover/muted colors flow through. */
     function TwoPaneGlyph({ size }) {
@@ -3065,6 +3136,17 @@ window.__ModuleLoader__.load({
                   : (root === host ? "this-pane"
                     : (typeof root.closest === "function" && root.closest(".dsv-pane") !== null ? "other-pane" : "elsewhere")),
               });
+            }
+          } catch {}
+          return out;
+        })(),
+        // Per-pane host session-window state (openState). Anything not "open"
+        // means that pane cannot follow new output; ⟳ reloadPane() recovers it.
+        sessionWindows: (() => {
+          const out = [];
+          try {
+            for (const [sid, state] of paneSessionStates) {
+              out.push({ sessionId: sid, openState: state.openState, message: state.message });
             }
           } catch {}
           return out;
@@ -5674,6 +5756,7 @@ window.__ModuleLoader__.load({
       clearRetainFailure(sessionId);
       paneChatStores.delete(sessionId);
       paneImageIntake.delete(sessionId);
+      paneSessionStates.delete(sessionId);
       paneDebug.faces[sessionId] = undefined;
       try { delete paneDebug.faces[sessionId]; } catch {}
       if (rootPendingBySession.has(sessionId)) setRootPending(sessionId, undefined);
@@ -5697,6 +5780,220 @@ window.__ModuleLoader__.load({
 
     function paneInTree(sessionId) {
       try { return findLeafNode(treeStore.getSnapshot().root, sessionId) !== null; } catch { return false; }
+    }
+
+    // ---------------------------------------------------------------------
+    // per-pane hard reload ("重新加载这个会话")
+    //
+    // A pane re-hosts the stock ChatView/composer OUTSIDE the slot renderer, so
+    // it owns pieces the stock page recreates by itself:
+    //   * the retained SessionReference + the bound session generation,
+    //   * the session's history/stream WINDOW (`session.open()`),
+    //   * the captured kit (inject faces, entry stores, editor guard, the
+    //     per-pane chat store).
+    // When any of those dies (a transient open error, a generation replaced
+    // while the pane kept the old face, a captured face that stopped matching)
+    // the pane can keep painting its last snapshot forever: the host keeps
+    // producing output, the stock view behind the overlay keeps receiving it,
+    // and the pane does not. Leaving and re-entering split view does NOT help
+    // while the canvas is warm-held (WARM_HIDE_MS): the panes stay mounted, with
+    // the same dead state. Only tearing the panes down (reset) rebuilt them.
+    //
+    // Two answers, both below:
+    //   1. an epoch store + forceReloadPane(): drop EVERY per-session resource
+    //      and remount that pane's subtree once (`key` on the pane body), which
+    //      re-retains the session, re-opens its window and re-captures the kit;
+    //   2. revalidatePaneBinding(): the cheap self-heal the pane runs whenever
+    //      the session list ticks — it adopts a REPLACED session generation and
+    //      re-retains a reference that was released behind the pane's back.
+    // ---------------------------------------------------------------------
+
+    /** sessionId -> monotonically increasing remount epoch. */
+    const paneReloadEpochs = new Map();
+    const paneReloadListeners = new Set();
+    function paneReloadEpoch(sessionId) {
+      return paneReloadEpochs.get(sessionId) || 0;
+    }
+    function paneReloadSubscribe(listener) {
+      if (typeof listener !== "function") return () => {};
+      paneReloadListeners.add(listener);
+      return () => { paneReloadListeners.delete(listener); };
+    }
+    function notePaneReload(sessionId) {
+      const next = paneReloadEpoch(sessionId) + 1;
+      if (paneReloadEpochs.size > 64 && !paneReloadEpochs.has(sessionId)) paneReloadEpochs.clear();
+      paneReloadEpochs.set(sessionId, next);
+      for (const listener of [...paneReloadListeners]) {
+        try { listener(sessionId); } catch {}
+      }
+      return next;
+    }
+    // ---- per-pane session-window health (header warning + diagnostics) ------
+    // `openState` is the host's own history/stream window state for a session.
+    // A pane whose window is not open cannot follow new output, so the header
+    // says so and points at the ⟳ control instead of leaving the reader to
+    // guess why the conversation stopped moving.
+    const paneSessionStates = new Map();
+    const paneSessionStateListeners = new Set();
+
+    function notePaneSessionState(sessionId, openState, message) {
+      if (typeof sessionId !== "string" || sessionId === "") return;
+      const previous = paneSessionStates.get(sessionId);
+      const next = {
+        openState: typeof openState === "string" ? openState : null,
+        message: message === null || message === undefined ? null : String(message).slice(0, 200),
+      };
+      if (previous !== undefined && previous.openState === next.openState && previous.message === next.message) return;
+      if (paneSessionStates.size > 64 && previous === undefined) paneSessionStates.clear();
+      paneSessionStates.set(sessionId, next);
+      for (const listener of [...paneSessionStateListeners]) {
+        try { listener(); } catch {}
+      }
+    }
+    function paneSessionState(sessionId) {
+      const state = paneSessionStates.get(sessionId);
+      return state === undefined ? null : state;
+    }
+    function usePaneSessionState(sessionId) {
+      const subscribe = React.useCallback((listener) => {
+        paneSessionStateListeners.add(listener);
+        return () => { paneSessionStateListeners.delete(listener); };
+      }, []);
+      const read = React.useCallback(() => paneSessionState(sessionId), [sessionId]);
+      return React.useSyncExternalStore(subscribe, read, read);
+    }
+
+    /** The pane body subscribes to its own epoch; a bump remounts it. */
+    function usePaneReloadEpoch(sessionId) {
+      const subscribe = React.useCallback((listener) => paneReloadSubscribe(() => listener()), []);
+      const read = React.useCallback(() => paneReloadEpoch(sessionId), [sessionId]);
+      return React.useSyncExternalStore(subscribe, read, read);
+    }
+
+    /** Drop the entry stores a pane minted for this session (renderer parity
+        instances: chat view state, turn-process expansion, …). They are this
+        plugin's own instances, so a reload really can start from zero. */
+    function forgetEntryStores(sessionId) {
+      if (typeof sessionId !== "string" || sessionId === "") return;
+      const keys = [sessionId, "session-" + sessionId];
+      for (const bySession of entryStoreCache.values()) {
+        for (const key of keys) {
+          try { bySession.delete(key); } catch {}
+        }
+      }
+    }
+
+    /** Hard-reload one pane: release every resource it staged and remount it. */
+    function forceReloadPane(sessionId) {
+      if (typeof sessionId !== "string" || sessionId === "") return false;
+      // Stop live panes from keeping the old generation alive: disposePane is
+      // the same teardown a closed pane runs (reference, resolver, editor
+      // guard, chat store, intake, pending probe, typing subscription).
+      try { disposePane(sessionId); } catch {}
+      for (const timer of [paneDisposeChecks.get(sessionId)]) {
+        if (timer === undefined) continue;
+        try { window.clearTimeout(timer); } catch {}
+        paneDisposeChecks.delete(sessionId);
+      }
+      forgetEntryStores(sessionId);
+      // The transcript should come back pinned to the tail, not to a position
+      // remembered from the stale render.
+      try { chatScrollMemory.delete(sessionId); } catch {}
+      // A fresh resolver so the next mount re-retains instead of replaying the
+      // previous attempt's exhausted state.
+      const previous = sessionFaceResolvers.get(sessionId);
+      if (previous !== undefined) {
+        try { previous.dispose(); } catch {}
+        sessionFaceResolvers.delete(sessionId);
+      }
+      paneRetainFailures.delete(sessionId);
+      paneKitWarned.delete(sessionId);
+      notePaneReload(sessionId);
+      return true;
+    }
+
+    /** Hard-reload every pane of the split (diagnostics + the pane menu). */
+    function forceReloadAllPanes() {
+      let ids = [];
+      try { ids = treeStore.leafIds(); } catch { ids = []; }
+      let count = 0;
+      for (const id of ids) {
+        if (forceReloadPane(id)) count += 1;
+      }
+      return count;
+    }
+
+    /** Cheap pane self-heal, run whenever the session list ticks (see
+        useSessionFace). Two failure shapes:
+          * the retained SessionReference was released behind the pane's back
+            (another feature dropped it, a tree mutation swept it, an upstream
+            generation ended) → the pane must retain again, or its faces stay
+            attached to a dead generation;
+          * the session object itself was REPLACED (retire + re-materialize
+            creates a brand-new Session) → the pane's kit is bound to the old
+            one and can never see new output.
+        Returns the live session face the pane should use, or undefined while a
+        re-retain is in flight. Never throws. */
+    function revalidatePaneBinding(sessionId) {
+      try {
+        // Legacy compositions (0.1.x) have no retained-generation model: the
+        // binding may legitimately resolve to nothing at any moment, and
+        // clearing the face there would flicker every pane to "loading" on each
+        // list tick. Only hosts that DO expose `sessions.binding()` can go stale
+        // this way.
+        if (sessionsService === undefined || sessionsService === null || typeof sessionsService.binding !== "function") {
+          const legacy = sessionFaceResolvers.get(sessionId);
+          return legacy !== undefined ? legacy.face : undefined;
+        }
+        const record = sessionFaceResolvers.get(sessionId);
+        const reference = paneSessionReferences.get(sessionId);
+        if (reference !== undefined) {
+          try {
+            // ClientSessionReference throws once released.
+            void reference.binding;
+          } catch {
+            paneSessionReferences.delete(sessionId);
+            noteRetainFailure(sessionId, "SessionReference was released outside the pane; re-retaining");
+          }
+        }
+        const live = bindSessionFace(sessionId);
+        if (live !== undefined && live !== null) {
+          if (record !== undefined) record.bindMisses = 0;
+          if (record !== undefined && record.face !== live) {
+            record.face = live;
+            if (typeof record.publishFace === "function") record.publishFace(live);
+            notePaneFace(sessionId, {
+              path: "revalidated",
+              attempts: 0,
+              lastRetainError: null,
+              reference: paneSessionReferences.has(sessionId),
+              hasSession: true,
+            });
+            try {
+              console.info(LOG_PREFIX + " re-bound pane session " + String(sessionId)
+                + " to its current generation (the previous binding was replaced upstream).");
+            } catch {}
+          }
+          return live;
+        }
+        // No live binding: either we no longer hold a reference (re-retain) or
+        // the catalog has not materialized it yet (the retry driver covers it).
+        // A single undefined sample is not evidence — the catalog legitimately
+        // blips during a reload — so only TWO consecutive misses drop the face.
+        if (record !== undefined && record.face !== undefined) {
+          record.bindMisses = (record.bindMisses || 0) + 1;
+          if (record.bindMisses >= 2) {
+            record.bindMisses = 0;
+            record.face = undefined;
+            if (typeof record.publishFace === "function") record.publishFace(undefined);
+          }
+        }
+        if (paneSessionReferences.get(sessionId) === undefined) ensureSessionReference(sessionId);
+        if (record !== undefined && typeof record.nudge === "function") record.nudge();
+        return undefined;
+      } catch {
+        return undefined;
+      }
     }
 
     /** Dispose only when the session is neither in the tree nor mounted. */
@@ -5966,6 +6263,9 @@ window.__ModuleLoader__.load({
         timer: 0,
         cancelled: false,
         warned: false,
+        // Consecutive `sessions.binding()` misses while a face is bound; see
+        // revalidatePaneBinding (two misses drop a stale face).
+        bindMisses: 0,
       };
       const delayFor = (attempt) => {
         if (configured !== null) return attempt < configured.length ? configured[attempt] : null;
@@ -6104,6 +6404,13 @@ window.__ModuleLoader__.load({
         };
       };
       record.getSnapshot = () => record.snapshot;
+      /** Adopt a DIFFERENT live session face (generation replaced upstream).
+          The snapshot object is replaced too, so the reactive hooks re-render. */
+      record.publishFace = (face) => {
+        if (record.cancelled) return;
+        if (record.snapshot.face === face && record.snapshot.loading !== true) return;
+        publish({ face, loading: false, exhausted: false, attempts: 0, lastError: null });
+      };
       record.dispose = () => {
         record.cancelled = true;
         if (record.timer !== 0) {
@@ -6147,6 +6454,10 @@ window.__ModuleLoader__.load({
       const listSnapshot = useSessionsList();
       React.useEffect(() => {
         if (listSnapshot !== null && listSnapshot !== undefined) sessionFaceResolver(sessionId).nudge();
+        // A session-list tick is also the cheapest moment to notice that the
+        // pane's binding went stale (generation replaced / reference dropped):
+        // re-binding here is what lets a pane recover WITHOUT the reload button.
+        try { revalidatePaneBinding(sessionId); } catch {}
       }, [listSnapshot, sessionId]);
       return status.face;
     }
@@ -8226,8 +8537,42 @@ window.__ModuleLoader__.load({
         } catch {}
       };
       if (extra.forkAt === undefined) extra.forkAt = () => {};
-      if (extra.openFile === undefined) extra.openFile = () => Promise.resolve(null);
-      if (extra.loadImage === undefined) extra.loadImage = () => Promise.resolve(null);
+      // File references: the entry inject normally carries the stock openFile /
+      // loadImage, but a capture that misses them used to hand the pane a
+      // resolved `null` — a file chip click in a pane then did nothing at all
+      // and image attachments stayed empty boxes. Fall back to the same public
+      // services the stock implementations use (see openPaneFile / paneImageUrl).
+      // Either way the pane uses its own wrapper: the stock face is kept (it is
+      // the authoritative implementation), but the click now always ends in a
+      // visible outcome — a preview in the right sidebar plus one short toast
+      // saying where it went, or an explicit failure.
+      const injectedOpenFile = extra.openFile;
+      extra.openFile = (path, options) => {
+        const run = typeof injectedOpenFile === "function"
+          ? Promise.resolve().then(() => injectedOpenFile(path, options))
+          : Promise.resolve(null);
+        return run.then(
+          (value) => {
+            try {
+              const name = String(path).split(/[/\\]/).pop() || String(path);
+              showPaneToast(t("fileOpened", { name }), true);
+            } catch {}
+            return value;
+          },
+          (error) => {
+            try {
+              console.warn("[dsh-split-workspace] file preview failed:", String(error).slice(0, 160));
+              showPaneToast(t("fileOpenFailed"), true);
+            } catch {}
+            // Fall back to our own resolver so a capture-level failure still
+            // lands somewhere instead of swallowing the click.
+            return openPaneFile(prepared.kit.sessionId, session, path, options).catch(() => null);
+          },
+        );
+      };
+      if (extra.loadImage === undefined) {
+        extra.loadImage = (attachment) => paneImageUrl(prepared.kit.sessionId, attachment);
+      }
       // Required props of the stock ChatView (0.2.0 AND 0.2.1 destructure them
       // unconditionally): the plugin never supplied them, so an in-pane
       // "load through" / external-link click threw into the pane boundary and
@@ -9512,6 +9857,48 @@ window.__ModuleLoader__.load({
         } catch {}
       }, [session]);
 
+      // Session-window liveness. `openState` is the host's own view of this
+      // session's history/stream window (`cold` | `loading` | `open` | `error`).
+      // A pane that ends up NOT open is frozen at whatever it last painted: the
+      // host keeps producing output, but the pane's window never follows and
+      // nothing in the pane ever retries (the stock page remounts on selection;
+      // a warm-held pane does not). Re-arm `open()` with backoff, and publish
+      // the state so the pane header can offer the ⟳ reload control.
+      const openState = useSession((snapshot) => (snapshot !== null && snapshot !== undefined ? snapshot.openState : undefined));
+      const openError = useSession((snapshot) => {
+        if (snapshot === null || snapshot === undefined) return null;
+        const failure = snapshot.openError;
+        if (failure === null || failure === undefined) return null;
+        return typeof failure.message === "string" ? failure.message : String(failure);
+      });
+      React.useEffect(() => {
+        notePaneSessionState(sessionId, openState, openError);
+      }, [sessionId, openState, openError]);
+      React.useEffect(() => {
+        if (session === undefined || session === null) return undefined;
+        if (typeof session.open !== "function") return undefined;
+        if (openState === "open") return undefined;
+        // Bounded: a session that is genuinely gone (or a host without the
+        // window API) must not spin. The ⟳ button stays available either way.
+        let cancelled = false;
+        let attempt = 0;
+        let timer = 0;
+        const retry = () => {
+          if (cancelled) return;
+          attempt += 1;
+          try {
+            const result = session.open();
+            if (result !== undefined && result !== null && typeof result.catch === "function") result.catch(() => {});
+          } catch {}
+          if (attempt < PANE_OPEN_RETRY_LIMIT) timer = window.setTimeout(retry, 900 * attempt);
+        };
+        timer = window.setTimeout(retry, openState === "error" ? 500 : 1400);
+        return () => {
+          cancelled = true;
+          if (timer !== 0) { try { window.clearTimeout(timer); } catch {} }
+        };
+      }, [session, openState]);
+
       if (session === undefined || session === null) {
         const stillRetrying = faceStatus !== undefined && faceStatus !== null
           && faceStatus.exhausted !== true && faceStatus.face === undefined;
@@ -9830,9 +10217,11 @@ window.__ModuleLoader__.load({
         };
       }, []);
       const narrow = paneSize.w > 0 && paneSize.w < 560;
-      // Below this width the six header actions no longer fit: collapse them
-      // into one ⋯ button that opens a menu. The title keeps the row.
-      const compactHeader = paneSize.w > 0 && paneSize.w < 320;
+      // Below this width the header actions no longer fit beside the title:
+      // collapse them into one ⋯ button that opens a menu. The threshold moved
+      // 320 → 360 when the ⟳ reload control joined the row (seven buttons now),
+      // so a pane at 320–360px keeps a readable title instead of a squeezed one.
+      const compactHeader = paneSize.w > 0 && paneSize.w < 360;
       const [menuOpen, setMenuOpen] = React.useState(false);
       React.useEffect(() => {
         if (!menuOpen) return undefined;
@@ -9849,6 +10238,20 @@ window.__ModuleLoader__.load({
         if (!compactHeader) setMenuOpen(false);
       }, [compactHeader]);
       const shortPane = paneSize.h === 0 ? false : shortRef.current;
+      // Hard reload of THIS pane: see forceReloadPane(). The epoch remounts the
+      // pane body, so every captured face is rebuilt and the session's window is
+      // reopened — the manual escape hatch for a pane that stopped following its
+      // session while the host kept producing output.
+      const reloadEpoch = usePaneReloadEpoch(sessionId);
+      // Host-reported session window state: when it is not "open" this pane
+      // cannot follow the conversation, so the header shows the recovery hint
+      // instead of silently freezing (see ChatPane's openState effect).
+      const sessionState = usePaneSessionState(sessionId);
+      // Only the host's explicit FAILURE state earns the warning: `cold` and
+      // `loading` are normal during a mount and would flash an amber badge on
+      // every pane open.
+      const sessionStale = sessionState !== null && sessionState !== undefined
+        && sessionState.openState === "error";
       // explicit mode lives in the module store so the Alt+T chord can
       // toggle the focused pane from the window keydown path; subscribing
       // re-renders this pane only when some pane's mode changes
@@ -10211,6 +10614,12 @@ window.__ModuleLoader__.load({
         } catch { showPaneToast(t("copyFailed")); }
       };
       const doHelp = () => openHelp();
+      const doReload = () => {
+        setMenuOpen(false);
+        let ok = false;
+        try { ok = forceReloadPane(sessionId); } catch { ok = false; }
+        showPaneToast(t(ok ? "reloaded" : "reloadFailed"), true);
+      };
       const doSplit = (dir, anchor) => pickerFor(sessionId, dir, anchor);
       const doClose = () => onClose(sessionId);
       const actionButton = (key, label, glyph, onClick) => h("button", {
@@ -10235,6 +10644,7 @@ window.__ModuleLoader__.load({
       };
       const actionButtons = appWindow === true
         ? [
+          actionButton("reload", t("reloadPane"), h(ReloadIcon, { size: 14 }), doReload),
           actionButton("copy", t("copy"), "⧉", doCopy),
           actionButton("help", t("helpOpen"), "?", doHelp),
           actionButton("fullscreen", t("standaloneFullscreen"), "⛶", doFullscreen),
@@ -10244,6 +10654,7 @@ window.__ModuleLoader__.load({
         ]
         : standalone === true
         ? [
+          actionButton("reload", t("reloadPane"), h(ReloadIcon, { size: 14 }), doReload),
           actionButton("copy", t("copy"), "⧉", doCopy),
           actionButton("help", t("helpOpen"), "?", doHelp),
           actionButton("fullscreen", t("standaloneFullscreen"), "⛶", doFullscreen),
@@ -10251,11 +10662,15 @@ window.__ModuleLoader__.load({
         : floating === true
         ? [
           actionButton("dock", t("floatDock"), "⇲", () => { dockFloatToSplit(sessionId); }),
+          actionButton("reload", t("reloadPane"), h(ReloadIcon, { size: 14 }), doReload),
           actionButton("help", t("helpOpen"), "?", doHelp),
           actionButton("close", t("floatClose"), h(CloseIcon, { size: 14 }), () => { closeFloatWindow(sessionId); }),
         ]
         : [
           actionButton("maximize", maximized ? t("restore") : t("maximize"), maximized ? "⤡" : "⤢", doMaximize),
+          // Reload sits right next to the title-side controls: it is the
+          // recovery control, not a pane-management one.
+          actionButton("reload", t("reloadPane"), h(ReloadIcon, { size: 14 }), doReload),
           actionButton("copy", t("copy"), "⧉", doCopy),
           actionButton("help", t("helpOpen"), "?", doHelp),
           actionButton("splitRight", t("splitRight"), h(SplitIconV, { size: 15 }), (event) => doSplit("h", event.currentTarget)),
@@ -10482,6 +10897,17 @@ window.__ModuleLoader__.load({
                 "aria-label": t("renameHint"),
               })
             : h("span", { className: "dsv-pane-title" },
+                sessionStale ? h("button", {
+                  type: "button",
+                  className: "dsv-pane-warn",
+                  title: (sessionState.message ? sessionState.message + "\n" : "") + t("sessionStale"),
+                  "aria-label": t("sessionStale"),
+                  "data-dsv-session-state": String(sessionState.openState),
+                  onClick: (event) => {
+                    event.stopPropagation();
+                    doReload();
+                  },
+                }, "⟳") : null,
                 h("span", {
                   className: "dsv-pane-title-text dsv-pane-title-edit",
                   title: t("renameHint"),
@@ -10511,7 +10937,14 @@ window.__ModuleLoader__.load({
               }, "⋯")
             : actionButtons,
         ) : null,
-        h(ChatPane, { sessionId, session, narrow, summary, composerMode, onToggleComposerMode: toggleComposerMode, toggleNode: composerMode === "tui" ? modeBtnNode : null }),
+        h(ChatPane, {
+          // A hard reload remounts the pane body: every captured face, store and
+          // session window is rebuilt from the live generation.
+          key: "pane-body:" + String(sessionId) + ":" + String(reloadEpoch),
+          sessionId, session, narrow, summary, composerMode,
+          onToggleComposerMode: toggleComposerMode,
+          toggleNode: composerMode === "tui" ? modeBtnNode : null,
+        }),
         composerMode !== "tui" && chrome !== false && !modeBtnInHeader ? h("button", {
           type: "button",
           className: "dsv-mode-btn",
@@ -10528,6 +10961,7 @@ window.__ModuleLoader__.load({
           onPointerDown: (event) => event.stopPropagation(),
         },
           ...(appWindow === true ? [
+            menuItem("reload", t("reloadPane"), doReload),
             menuItem("copy", t("copy"), () => { setMenuOpen(false); doCopy(); }),
             menuItem("help", t("helpOpen"), () => { setMenuOpen(false); doHelp(); }),
             menuItem("fullscreen", t("standaloneFullscreen"), () => { setMenuOpen(false); doFullscreen(); }),
@@ -10535,15 +10969,18 @@ window.__ModuleLoader__.load({
             menuItem("maximize", appWindowMaximized === true ? t("restore") : t("maximize"), () => { setMenuOpen(false); toggleMaximizeAppWindow(); }),
             menuItem("close", t("independentClose"), () => { setMenuOpen(false); closeAppWindow(); }, true),
           ] : standalone === true ? [
+            menuItem("reload", t("reloadPane"), doReload),
             menuItem("copy", t("copy"), () => { setMenuOpen(false); doCopy(); }),
             menuItem("help", t("helpOpen"), () => { setMenuOpen(false); doHelp(); }),
             menuItem("fullscreen", t("standaloneFullscreen"), () => { setMenuOpen(false); doFullscreen(); }),
           ] : floating === true ? [
             menuItem("dock", t("floatDock"), () => { setMenuOpen(false); dockFloatToSplit(sessionId); }),
+            menuItem("reload", t("reloadPane"), doReload),
             menuItem("help", t("helpOpen"), () => { setMenuOpen(false); doHelp(); }),
             menuItem("close", t("floatClose"), () => { setMenuOpen(false); closeFloatWindow(sessionId); }, true),
           ] : [
             menuItem("maximize", maximized ? t("restore") : t("maximize"), () => { setMenuOpen(false); doMaximize(); }),
+            menuItem("reload", t("reloadPane"), doReload),
             menuItem("copy", t("copy"), () => { setMenuOpen(false); doCopy(); }),
             menuItem("help", t("helpOpen"), () => { setMenuOpen(false); doHelp(); }),
             menuItem("splitRight", t("splitRight"), (event) => { doSplit("h", event.currentTarget); setMenuOpen(false); }),
@@ -11167,6 +11604,18 @@ window.__ModuleLoader__.load({
           return { exit: false, remaining: treeStore.leafIds().length };
         }, null);
       },
+      /** Hard-reload the pane showing one session: drops every captured face,
+          store and retained reference, then remounts the pane body so it
+          re-binds to the live session generation and reopens its history
+          window. The escape hatch for a pane that stopped following its
+          conversation (see forceReloadPane). */
+      reloadPane(sessionId) {
+        return safeCall("reloadPane()", () => forceReloadPane(sessionId), false);
+      },
+      /** Hard-reload every pane of the split. */
+      reloadAllPanes() {
+        return safeCall("reloadAllPanes()", () => forceReloadAllPanes(), 0);
+      },
       /** Full diagnostics: version/host/guard state/geometry/persistence. */
       health() {
         return safeCall("health()", healthSummary, {
@@ -11350,6 +11799,8 @@ window.__ModuleLoader__.load({
         computeColumnBounds,
         measureColumnBounds,
         frameChildrenSnapshot,
+        chooseConversationProbe,
+        conversationProbeCandidates,
         rectSnapshot,
         normalizeTree,
         isValidSessionId,
@@ -11407,14 +11858,24 @@ window.__ModuleLoader__.load({
     }
 
     /** PURE column selection: pick sidebar / centre / details out of the frame's
-        layout children. `children` entries are {skip, position, rect} and are
-        NEVER selected by index or count — the centre is the column under the
-        conversation scroller when that probe is available, else the widest
+        layout children. `children` entries are {skip, position, rect, role} and
+        are NEVER selected by index or count — the centre is the column under
+        the conversation scroller when that probe is available, else the widest
         positive-width column; sidebar/details are the nearest significant
         columns on either side. A full-frame-width SHORT child is a shell ROW
         (0.2.1 `shell.bottom`, 0-height today, populated by other plugins
         tomorrow), never a column. This is what makes the 0.2.1 frame shape
-        structurally measurable. */
+        structurally measurable.
+
+        `role` (0.2.2 shell) marks the columns the shell itself names: "details"
+        is the column carrying `data-rightbar-col`, "sidebar" the leading one.
+        It is the tie-breaker that cannot drift: the details column can be WIDER
+        than the conversation (a wide plan/file preview does exactly that), so
+        "widest column wins" pinned the canvas onto the right sidebar whenever
+        the stock conversation was not mounted (the split panel selected) — with
+        the plan preview open the split then overlapped it and the stock page
+        stayed visible on the left. Roles only ever DISQUALIFY a column from
+        being the centre; they never invent one. */
     function selectFrameColumns(children, probeRect, viewportWidth) {
       const layout = [];
       const kids = children === null || children === undefined ? [] : children;
@@ -11435,6 +11896,16 @@ window.__ModuleLoader__.load({
         for (const column of layout) {
           if (column.rect.width <= 0) continue;
           if (probeX >= column.rect.left - 1 && probeX <= column.rect.right + 1) { center = column; break; }
+        }
+        // A probe that lands in the details column is a measurement artifact
+        // (something inside the preview rendered a conversation scroller).
+        if (center !== null && center.role === "details") center = null;
+      }
+      if (center === null) {
+        for (const column of layout) {
+          if (column.rect.width <= 0) continue;
+          if (column.role === "details") continue;
+          if (center === null || column.rect.width > center.rect.width) center = column;
         }
       }
       if (center === null) {
@@ -11592,9 +12063,62 @@ window.__ModuleLoader__.load({
         try { position = window.getComputedStyle(kid).position; } catch {}
         let rect = null;
         try { rect = rectSnapshot(kid.getBoundingClientRect()); } catch {}
-        children.push({ skip: isFrameChromeChild(kid), position, rect });
+        // Shell-named columns: the details column carries data-rightbar-col
+        // (see selectFrameColumns — "widest column" is not trustworthy when a
+        // wide preview is open). Everything else stays unlabeled.
+        let role = null;
+        try {
+          if (kid.matches("[data-rightbar-col]") || kid.querySelector("[data-rightbar-col]") !== null) role = "details";
+        } catch {}
+        children.push({ skip: isFrameChromeChild(kid), position, rect, role });
       }
       return children;
+    }
+
+    /** The STOCK conversation scroller: the first `[data-conversation-scroll]`
+        that does NOT live inside this plugin's own canvas.
+
+        Panes re-host the stock ChatView, so on some host builds the pane's own
+        scroller carries the same marker as the stock page's. A probe that
+        samples a PANE scroller is self-referential: the column under it is
+        whatever column the overlay already covers, so the measurement feeds
+        itself and a single bad frame becomes permanent. Excluding everything
+        inside `.dsv-overlay` removes that failure mode by construction.
+
+        The reproduced plan-mode failure was the sibling case: with the split
+        PANEL selected there is no stock scroller at all, and the "widest column
+        is the conversation column" fallback picked the wider details column
+        (the plan preview, 680px vs 552px). Both are fixed — here, and by the
+        `role: "details"` disqualification in selectFrameColumns.
+
+        `candidates` is `[{ rect, inCanvas }]` (pure data, for the offline test
+        seam); returns the first rect outside the canvas, else null. */
+    function chooseConversationProbe(candidates) {
+      const list = Array.isArray(candidates) ? candidates : [];
+      for (const candidate of list) {
+        if (candidate === null || candidate === undefined) continue;
+        if (candidate.inCanvas === true) continue;
+        if (candidate.rect === null || candidate.rect === undefined) continue;
+        return candidate.rect;
+      }
+      return null;
+    }
+
+    /** Snapshot every conversation scroller with its canvas membership. */
+    function conversationProbeCandidates() {
+      const out = [];
+      let nodes = [];
+      try { nodes = document.querySelectorAll("[data-conversation-scroll]"); } catch { nodes = []; }
+      for (const node of nodes) {
+        let inCanvas = false;
+        try {
+          inCanvas = typeof node.closest === "function" && node.closest(".dsv-overlay") !== null;
+        } catch {}
+        let rect = null;
+        try { rect = rectSnapshot(node.getBoundingClientRect()); } catch { rect = null; }
+        out.push({ inCanvas, rect });
+      }
+      return out;
     }
 
     function measureColumnBounds() {
@@ -11615,11 +12139,10 @@ window.__ModuleLoader__.load({
         }
       } catch {}
       try {
-        const scroll = document.querySelector("[data-conversation-scroll]");
-        if (scroll !== null) {
-          const rect = scroll.getBoundingClientRect();
-          scrollRect = rectSnapshot(rect);
-          fallbackLeft = scrollRect.left;
+        const probe = chooseConversationProbe(conversationProbeCandidates());
+        if (probe !== null) {
+          scrollRect = probe;
+          fallbackLeft = probe.left;
         } else {
           const aside = document.querySelector("aside");
           if (aside !== null) fallbackLeft = aside.getBoundingClientRect().right;
@@ -11670,6 +12193,118 @@ window.__ModuleLoader__.load({
     function rightbarIsOpen() {
       const column = document.querySelector("[data-rightbar-col]");
       return column !== null && column.getBoundingClientRect().width > 1;
+    }
+
+    // ---------------------------------------------------------------------
+    // in-pane file references (click a file chip / image attachment)
+    //
+    // A re-hosted ChatView receives `openFile`, `loadImage` and friends from its
+    // entry inject. Those faces exist on every supported host, but the plugin
+    // used to substitute a resolved `null` whenever the capture missed one — so
+    // in a pane a file chip click could silently do NOTHING (the reader cannot
+    // tell "nothing to preview" from "the click was swallowed"), and image
+    // attachments in the transcript stayed empty boxes. Both are reimplemented
+    // here from the public services, mirroring the stock implementations:
+    //   openFile -> `ctx.sidebarRight.openResource(dsh-resource://file/…)`
+    //   loadImage -> `ctx.uiConversation.imageUrl(sessionId, attachment)`
+    // The address format is the host's own (`dsh-resource://file/session/<id>/
+    // <path>`), so the stock file preview tab renders it exactly like a stock
+    // click — the split canvas is unaffected because the preview lives in the
+    // right sidebar column, not over the panes.
+    // ---------------------------------------------------------------------
+
+    const FILE_ADDRESS_PREFIX = "dsh-resource://file/";
+
+    function encodeFileSegment(segment) {
+      return encodeURIComponent(String(segment)).replace(/%3A/gi, ":");
+    }
+    function encodeFilePath(path) {
+      return String(path).split("/").map(encodeFileSegment).join("/");
+    }
+    function isWindowsStyleFilePath(value) {
+      return /^[A-Za-z]:[/\\]/.test(String(value)) || String(value).startsWith("\\\\");
+    }
+    function isAbsoluteFilePath(value) {
+      return String(value).startsWith("/") || isWindowsStyleFilePath(value);
+    }
+    /** Resolve a possibly-relative path against the session working directory. */
+    function resolvePanePath(cwd, path) {
+      const raw = String(path === undefined || path === null ? "" : path);
+      if (isAbsoluteFilePath(raw)) return raw;
+      if (typeof cwd !== "string" || cwd === "") return raw;
+      const separator = isWindowsStyleFilePath(cwd) && cwd.indexOf("\\") !== -1 ? "\\" : "/";
+      return String(cwd).replace(/[/\\]+$/, "") + separator + raw.replace(/^(?:\.?[/\\])+/, "");
+    }
+    /** The stock file-resource address for one path in one session. */
+    function paneFileAddress(sessionId, cwd, path) {
+      const normalized = String(path === undefined || path === null ? "" : path).replace(/\\/g, "/");
+      let relative = normalized;
+      if (isAbsoluteFilePath(normalized)) {
+        const root = typeof cwd === "string" ? cwd.replace(/\\/g, "/").replace(/\/+$/, "") : "";
+        if (root !== "" && normalized === root) relative = "";
+        else if (root !== "" && normalized.indexOf(root + "/") === 0) relative = normalized.slice(root.length + 1);
+      }
+      relative = relative.replace(/^(?:\.\/)+/, "");
+      return FILE_ADDRESS_PREFIX + "session/" + encodeFileSegment(sessionId) + "/" + encodeFilePath(relative);
+    }
+    /** The session's working directory, from the list row or its projection. */
+    function paneWorkingDirectory(sessionId, session) {
+      let cwd = "";
+      try {
+        const list = sessionsListSource !== undefined && sessionsListSource !== null && typeof sessionsListSource.getSnapshot === "function"
+          ? sessionsListSource.getSnapshot()
+          : null;
+        const row = list !== null && list.byId !== undefined ? list.byId[sessionId] : undefined;
+        if (row !== undefined && row !== null && typeof row.cwd === "string") cwd = row.cwd;
+      } catch {}
+      if (cwd === "") {
+        try {
+          const face = session !== undefined && session !== null && session.projections !== undefined
+            ? session.projections.faceOf("workingDirectory")
+            : undefined;
+          const value = face !== undefined && face !== null && typeof face.getSnapshot === "function" ? face.getSnapshot() : undefined;
+          if (typeof value === "string") cwd = value;
+        } catch {}
+      }
+      return cwd;
+    }
+    /** Open one file reference in the stock right-sidebar preview. Returns a
+        promise that always resolves (the stock ChatView awaits it). */
+    function openPaneFile(sessionId, session, path, options) {
+      return Promise.resolve().then(() => {
+        if (typeof path !== "string" || path === "") return null;
+        if (typeof isValidSessionId === "function" && !isValidSessionId(sessionId)) return null;
+        const cwd = paneWorkingDirectory(sessionId, session);
+        const url = paneFileAddress(sessionId, cwd, resolvePanePath(cwd, path));
+        const line = options !== null && options !== undefined && options.line !== undefined ? options.line : undefined;
+        const sr = rightbarService();
+        try {
+          if (sr !== null && sr !== undefined && typeof sr.openResource === "function") {
+            sr.openResource(url, line === undefined ? undefined : { params: { line } });
+            return url;
+          }
+        } catch (error) {
+          try { console.warn(LOG_PREFIX + " could not open the file preview in the right sidebar:", String(error).slice(0, 160)); } catch {}
+        }
+        // No right sidebar on this host: at least take the reader somewhere
+        // real instead of swallowing the click.
+        try { window.open(url, "_blank", "noopener,noreferrer"); } catch {}
+        return url;
+      });
+    }
+    /** Resolve one attachment's image URL through the stock conversation face. */
+    function paneImageUrl(sessionId, attachment) {
+      return Promise.resolve().then(() => {
+        try {
+          const svc = pluginCtx !== null && pluginCtx !== undefined && typeof pluginCtx.get === "function"
+            ? pluginCtx.get("uiConversation")
+            : null;
+          if (svc !== null && svc !== undefined && typeof svc.imageUrl === "function") {
+            return svc.imageUrl(sessionId, attachment);
+          }
+        } catch {}
+        return null;
+      });
     }
 
     /** The repair path used when a stock control is stale. A split/exit used to

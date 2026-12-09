@@ -4,6 +4,23 @@
 
 This file records public releases of `dsh-split-workspace`; each version ends with a one-line English summary.
 
+## [0.14.6] - 2026-12-08
+
+### Added
+
+- **窗格标题栏新增「重新加载这个会话」按钮（⟳）。** 分屏里的每个窗格都自带一份会话资源：retain 到的会话代次（generation）、它自己的历史/事件窗口（`session.open()`）、以及捕获到的注入面、条目 store 与编辑器守卫。其中任何一环断掉时，宿主仍在产出输出，窗格却会停在它最后一次绘制的内容上；而“退出分屏再进入”并不重建窗格（画布在 20s 内是暖缓存），所以只有重置分屏才会恢复。现在每个窗格标题栏都有 ⟳（窄窗格收进「⋯」菜单），点击会释放该会话的全部资源、丢弃缓存并**重新挂载窗格主体**，从而重新 retain、重新打开会话窗口、重新捕获原生组件；命令行等价入口 `window.__dshSplitWorkspace.reloadPane(sessionId)` 与 `reloadAllPanes()`。
+- **窗格会自己发现“会话窗口没打开”。** 窗格现在读宿主自己的 `openState`（`cold`/`loading`/`open`/`error`）：不是 `open` 时按退避重试自己的 `session.open()`（有上限），并在标题栏显示一个琥珀色 ⟳ 提示（tooltip 带上宿主给出的错误），点它即重新加载。
+- **会话代次被上游替换时自动重新绑定。** 会话列表每次 tick 时，窗格都会核对 `sessions.binding(id).session` 是否仍是自己持有的那一个：被替换就接管新的代次（重建窗格套件），引用被别处释放就重新 retain；旧宿主（0.1.x，没有 `sessions.binding`）不受影响，单次探测不到也不会误判（连续两次才丢弃）。
+- **窗格里点文件引用现在一定有可见结果。** 之前在窗格里点文件/图片引用时，若捕获的注入面缺失 `openFile` / `loadImage`，插件会塞一个直接 resolve 的 `null`：点击**什么都不会发生**（读者无法区分“没有可预览内容”和“点击被吞了”），图片附件也只是空框。现在窗格保留宿主自己的实现（地址仍是 `dsh-resource://file/session/…`，预览落在右侧栏），并额外：打开成功弹一条「已在右侧栏打开 README.md」的短提示，失败时明确提示并退回到插件自己的解析路径；`loadImage` 走 `uiConversation.imageUrl`，图片附件正常显示。
+
+### Fixed
+
+- **进入计划模式会把整个分屏画布挪到右侧栏上（竖向两列时计划卡片错位）。** 计划评审会自动在右侧栏打开计划预览，壳层的列宽随之变化触发重新测量；而列测量用 `document.querySelector("[data-conversation-scroll]")` 找“会话列”，分屏窗格**自己重挂的就是原生 ChatView**，也可能带这个标记——于是测量取样到窗格内的滚动容器，把“画布现在盖住的那一列”当成会话列，把自己钉在右侧栏上；同时“最宽的列即会话列”的兜底也会选中更宽的计划预览列。结果是：左侧仍显示原生会话（含计划卡片与输入框），右侧画布压在计划预览上，两个窗格错位、预览被盖住，点击文件预览也“看不到东西”；而且这个状态会自我维持，只有重置分屏能恢复。
+  - 现在列测量只认**不在本插件画布内**的滚动容器（`chooseConversationProbe`，防止窗格自己重挂的 ChatView 在别的宿主构建上带同一个标记时把测量变成自指），并且列快照会标出壳层自己命名的列（带 `data-rightbar-col` 的 details 列）：探测落进 details 列一律拒绝，最宽列兜底也永不选 details 列（`selectFrameColumns`）。实测：打开计划预览后画布仍在会话列（552px），关闭右侧栏后画布铺满（1232px），再打开又回到会话列，计划评审卡片始终在自己的窗格内（含 261px 窄窗格）。
+- **窄窗格里的计划评审卡片按钮被裁掉。** 两列分屏 + 打开预览时窗格只有 ~260px，原生计划评审卡片的底部动作行是硬性单行，主按钮「同意执行」会被裁掉。现在窗格内的 `[data-plan-review-key]` / `[data-question-key]` 卡片会按窗格内边距对齐，底部与动作行允许换行，标题栏文字可收缩。
+
+**English summary:** Every pane header gains a ⟳ "reload this conversation" control (compact panes get it in the ⋯ menu) that releases the pane's session resources, drops the cached kit/stores and remounts the pane body, so it re-retains the session, reopens its history window and re-captures the native components — the manual recovery for a pane that froze while the host kept producing output (exiting/re-entering a warm split never rebuilt it). Panes now also watch the host's own `openState` and retry their `session.open()` with backoff, show an amber ⟳ hint when the window is not open, and re-bind automatically when the upstream session generation is replaced (guarded so 0.1.x hosts and single missed probes are unaffected). The split canvas no longer jumps onto the right sidebar when a plan preview opens: the conversation-column probe ignores scrollers inside the plugin's own canvas and the pure column selection refuses the `data-rightbar-col` details column as the centre (reproduced with a real plan-review turn: the stock page stayed visible and the canvas overlapped the plan preview; fixed and verified at 552/1232/552px). In-pane file references now always end in a visible outcome: the stock `openFile`/`loadImage` faces are kept behind a wrapper that confirms where the preview opened (or reports failure and falls back), instead of a silent `null` that made a click look dead and left image attachments blank, and narrow-pane plan/question review cards wrap instead of clipping their primary button.
+
 ## [0.14.5] - 2026-11-20
 
 ### Changed

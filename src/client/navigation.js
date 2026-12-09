@@ -394,6 +394,18 @@
           return { exit: false, remaining: treeStore.leafIds().length };
         }, null);
       },
+      /** Hard-reload the pane showing one session: drops every captured face,
+          store and retained reference, then remounts the pane body so it
+          re-binds to the live session generation and reopens its history
+          window. The escape hatch for a pane that stopped following its
+          conversation (see forceReloadPane). */
+      reloadPane(sessionId) {
+        return safeCall("reloadPane()", () => forceReloadPane(sessionId), false);
+      },
+      /** Hard-reload every pane of the split. */
+      reloadAllPanes() {
+        return safeCall("reloadAllPanes()", () => forceReloadAllPanes(), 0);
+      },
       /** Full diagnostics: version/host/guard state/geometry/persistence. */
       health() {
         return safeCall("health()", healthSummary, {
@@ -577,6 +589,8 @@
         computeColumnBounds,
         measureColumnBounds,
         frameChildrenSnapshot,
+        chooseConversationProbe,
+        conversationProbeCandidates,
         rectSnapshot,
         normalizeTree,
         isValidSessionId,
@@ -634,14 +648,24 @@
     }
 
     /** PURE column selection: pick sidebar / centre / details out of the frame's
-        layout children. `children` entries are {skip, position, rect} and are
-        NEVER selected by index or count — the centre is the column under the
-        conversation scroller when that probe is available, else the widest
+        layout children. `children` entries are {skip, position, rect, role} and
+        are NEVER selected by index or count — the centre is the column under
+        the conversation scroller when that probe is available, else the widest
         positive-width column; sidebar/details are the nearest significant
         columns on either side. A full-frame-width SHORT child is a shell ROW
         (0.2.1 `shell.bottom`, 0-height today, populated by other plugins
         tomorrow), never a column. This is what makes the 0.2.1 frame shape
-        structurally measurable. */
+        structurally measurable.
+
+        `role` (0.2.2 shell) marks the columns the shell itself names: "details"
+        is the column carrying `data-rightbar-col`, "sidebar" the leading one.
+        It is the tie-breaker that cannot drift: the details column can be WIDER
+        than the conversation (a wide plan/file preview does exactly that), so
+        "widest column wins" pinned the canvas onto the right sidebar whenever
+        the stock conversation was not mounted (the split panel selected) — with
+        the plan preview open the split then overlapped it and the stock page
+        stayed visible on the left. Roles only ever DISQUALIFY a column from
+        being the centre; they never invent one. */
     function selectFrameColumns(children, probeRect, viewportWidth) {
       const layout = [];
       const kids = children === null || children === undefined ? [] : children;
@@ -662,6 +686,16 @@
         for (const column of layout) {
           if (column.rect.width <= 0) continue;
           if (probeX >= column.rect.left - 1 && probeX <= column.rect.right + 1) { center = column; break; }
+        }
+        // A probe that lands in the details column is a measurement artifact
+        // (something inside the preview rendered a conversation scroller).
+        if (center !== null && center.role === "details") center = null;
+      }
+      if (center === null) {
+        for (const column of layout) {
+          if (column.rect.width <= 0) continue;
+          if (column.role === "details") continue;
+          if (center === null || column.rect.width > center.rect.width) center = column;
         }
       }
       if (center === null) {
@@ -819,9 +853,62 @@
         try { position = window.getComputedStyle(kid).position; } catch {}
         let rect = null;
         try { rect = rectSnapshot(kid.getBoundingClientRect()); } catch {}
-        children.push({ skip: isFrameChromeChild(kid), position, rect });
+        // Shell-named columns: the details column carries data-rightbar-col
+        // (see selectFrameColumns — "widest column" is not trustworthy when a
+        // wide preview is open). Everything else stays unlabeled.
+        let role = null;
+        try {
+          if (kid.matches("[data-rightbar-col]") || kid.querySelector("[data-rightbar-col]") !== null) role = "details";
+        } catch {}
+        children.push({ skip: isFrameChromeChild(kid), position, rect, role });
       }
       return children;
+    }
+
+    /** The STOCK conversation scroller: the first `[data-conversation-scroll]`
+        that does NOT live inside this plugin's own canvas.
+
+        Panes re-host the stock ChatView, so on some host builds the pane's own
+        scroller carries the same marker as the stock page's. A probe that
+        samples a PANE scroller is self-referential: the column under it is
+        whatever column the overlay already covers, so the measurement feeds
+        itself and a single bad frame becomes permanent. Excluding everything
+        inside `.dsv-overlay` removes that failure mode by construction.
+
+        The reproduced plan-mode failure was the sibling case: with the split
+        PANEL selected there is no stock scroller at all, and the "widest column
+        is the conversation column" fallback picked the wider details column
+        (the plan preview, 680px vs 552px). Both are fixed — here, and by the
+        `role: "details"` disqualification in selectFrameColumns.
+
+        `candidates` is `[{ rect, inCanvas }]` (pure data, for the offline test
+        seam); returns the first rect outside the canvas, else null. */
+    function chooseConversationProbe(candidates) {
+      const list = Array.isArray(candidates) ? candidates : [];
+      for (const candidate of list) {
+        if (candidate === null || candidate === undefined) continue;
+        if (candidate.inCanvas === true) continue;
+        if (candidate.rect === null || candidate.rect === undefined) continue;
+        return candidate.rect;
+      }
+      return null;
+    }
+
+    /** Snapshot every conversation scroller with its canvas membership. */
+    function conversationProbeCandidates() {
+      const out = [];
+      let nodes = [];
+      try { nodes = document.querySelectorAll("[data-conversation-scroll]"); } catch { nodes = []; }
+      for (const node of nodes) {
+        let inCanvas = false;
+        try {
+          inCanvas = typeof node.closest === "function" && node.closest(".dsv-overlay") !== null;
+        } catch {}
+        let rect = null;
+        try { rect = rectSnapshot(node.getBoundingClientRect()); } catch { rect = null; }
+        out.push({ inCanvas, rect });
+      }
+      return out;
     }
 
     function measureColumnBounds() {
@@ -842,11 +929,10 @@
         }
       } catch {}
       try {
-        const scroll = document.querySelector("[data-conversation-scroll]");
-        if (scroll !== null) {
-          const rect = scroll.getBoundingClientRect();
-          scrollRect = rectSnapshot(rect);
-          fallbackLeft = scrollRect.left;
+        const probe = chooseConversationProbe(conversationProbeCandidates());
+        if (probe !== null) {
+          scrollRect = probe;
+          fallbackLeft = probe.left;
         } else {
           const aside = document.querySelector("aside");
           if (aside !== null) fallbackLeft = aside.getBoundingClientRect().right;
@@ -897,6 +983,118 @@
     function rightbarIsOpen() {
       const column = document.querySelector("[data-rightbar-col]");
       return column !== null && column.getBoundingClientRect().width > 1;
+    }
+
+    // ---------------------------------------------------------------------
+    // in-pane file references (click a file chip / image attachment)
+    //
+    // A re-hosted ChatView receives `openFile`, `loadImage` and friends from its
+    // entry inject. Those faces exist on every supported host, but the plugin
+    // used to substitute a resolved `null` whenever the capture missed one — so
+    // in a pane a file chip click could silently do NOTHING (the reader cannot
+    // tell "nothing to preview" from "the click was swallowed"), and image
+    // attachments in the transcript stayed empty boxes. Both are reimplemented
+    // here from the public services, mirroring the stock implementations:
+    //   openFile -> `ctx.sidebarRight.openResource(dsh-resource://file/…)`
+    //   loadImage -> `ctx.uiConversation.imageUrl(sessionId, attachment)`
+    // The address format is the host's own (`dsh-resource://file/session/<id>/
+    // <path>`), so the stock file preview tab renders it exactly like a stock
+    // click — the split canvas is unaffected because the preview lives in the
+    // right sidebar column, not over the panes.
+    // ---------------------------------------------------------------------
+
+    const FILE_ADDRESS_PREFIX = "dsh-resource://file/";
+
+    function encodeFileSegment(segment) {
+      return encodeURIComponent(String(segment)).replace(/%3A/gi, ":");
+    }
+    function encodeFilePath(path) {
+      return String(path).split("/").map(encodeFileSegment).join("/");
+    }
+    function isWindowsStyleFilePath(value) {
+      return /^[A-Za-z]:[/\\]/.test(String(value)) || String(value).startsWith("\\\\");
+    }
+    function isAbsoluteFilePath(value) {
+      return String(value).startsWith("/") || isWindowsStyleFilePath(value);
+    }
+    /** Resolve a possibly-relative path against the session working directory. */
+    function resolvePanePath(cwd, path) {
+      const raw = String(path === undefined || path === null ? "" : path);
+      if (isAbsoluteFilePath(raw)) return raw;
+      if (typeof cwd !== "string" || cwd === "") return raw;
+      const separator = isWindowsStyleFilePath(cwd) && cwd.indexOf("\\") !== -1 ? "\\" : "/";
+      return String(cwd).replace(/[/\\]+$/, "") + separator + raw.replace(/^(?:\.?[/\\])+/, "");
+    }
+    /** The stock file-resource address for one path in one session. */
+    function paneFileAddress(sessionId, cwd, path) {
+      const normalized = String(path === undefined || path === null ? "" : path).replace(/\\/g, "/");
+      let relative = normalized;
+      if (isAbsoluteFilePath(normalized)) {
+        const root = typeof cwd === "string" ? cwd.replace(/\\/g, "/").replace(/\/+$/, "") : "";
+        if (root !== "" && normalized === root) relative = "";
+        else if (root !== "" && normalized.indexOf(root + "/") === 0) relative = normalized.slice(root.length + 1);
+      }
+      relative = relative.replace(/^(?:\.\/)+/, "");
+      return FILE_ADDRESS_PREFIX + "session/" + encodeFileSegment(sessionId) + "/" + encodeFilePath(relative);
+    }
+    /** The session's working directory, from the list row or its projection. */
+    function paneWorkingDirectory(sessionId, session) {
+      let cwd = "";
+      try {
+        const list = sessionsListSource !== undefined && sessionsListSource !== null && typeof sessionsListSource.getSnapshot === "function"
+          ? sessionsListSource.getSnapshot()
+          : null;
+        const row = list !== null && list.byId !== undefined ? list.byId[sessionId] : undefined;
+        if (row !== undefined && row !== null && typeof row.cwd === "string") cwd = row.cwd;
+      } catch {}
+      if (cwd === "") {
+        try {
+          const face = session !== undefined && session !== null && session.projections !== undefined
+            ? session.projections.faceOf("workingDirectory")
+            : undefined;
+          const value = face !== undefined && face !== null && typeof face.getSnapshot === "function" ? face.getSnapshot() : undefined;
+          if (typeof value === "string") cwd = value;
+        } catch {}
+      }
+      return cwd;
+    }
+    /** Open one file reference in the stock right-sidebar preview. Returns a
+        promise that always resolves (the stock ChatView awaits it). */
+    function openPaneFile(sessionId, session, path, options) {
+      return Promise.resolve().then(() => {
+        if (typeof path !== "string" || path === "") return null;
+        if (typeof isValidSessionId === "function" && !isValidSessionId(sessionId)) return null;
+        const cwd = paneWorkingDirectory(sessionId, session);
+        const url = paneFileAddress(sessionId, cwd, resolvePanePath(cwd, path));
+        const line = options !== null && options !== undefined && options.line !== undefined ? options.line : undefined;
+        const sr = rightbarService();
+        try {
+          if (sr !== null && sr !== undefined && typeof sr.openResource === "function") {
+            sr.openResource(url, line === undefined ? undefined : { params: { line } });
+            return url;
+          }
+        } catch (error) {
+          try { console.warn(LOG_PREFIX + " could not open the file preview in the right sidebar:", String(error).slice(0, 160)); } catch {}
+        }
+        // No right sidebar on this host: at least take the reader somewhere
+        // real instead of swallowing the click.
+        try { window.open(url, "_blank", "noopener,noreferrer"); } catch {}
+        return url;
+      });
+    }
+    /** Resolve one attachment's image URL through the stock conversation face. */
+    function paneImageUrl(sessionId, attachment) {
+      return Promise.resolve().then(() => {
+        try {
+          const svc = pluginCtx !== null && pluginCtx !== undefined && typeof pluginCtx.get === "function"
+            ? pluginCtx.get("uiConversation")
+            : null;
+          if (svc !== null && svc !== undefined && typeof svc.imageUrl === "function") {
+            return svc.imageUrl(sessionId, attachment);
+          }
+        } catch {}
+        return null;
+      });
     }
 
     /** The repair path used when a stock control is stale. A split/exit used to

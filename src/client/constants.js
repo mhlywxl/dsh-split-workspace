@@ -3,7 +3,7 @@
     // ---------------------------------------------------------------------
 
     const PLUGIN_ID = "dsh-split-workspace";
-    const PLUGIN_VERSION = "0.14.5";
+    const PLUGIN_VERSION = "0.14.6";
     const LOG_PREFIX = "[dsh-split-workspace]";
     const TREE_KEY = "dsh.split-workspace.tree.v1";
     const OPEN_KEY = "dsh.split-workspace.open.v2";
@@ -570,6 +570,9 @@
         0.2.1-rc.2 signed off by the release verifier on the isolated real
         0.2.1 desktop host (docs/VERIFICATION-2026-10-19.md). */
     const TESTED_RELEASES = ["0.2.0-rc.2", "0.2.1-rc.2", "0.2.2-rc.3"];
+    /** Bounded self-heal attempts for a pane whose session window is not open
+        (cold / loading / error). See ChatPane's openState effect. */
+    const PANE_OPEN_RETRY_LIMIT = 4;
     /** The conversation column must be at least this big to be usable. */
     const COLUMN_MIN_WIDTH = 360;
     const COLUMN_MIN_HEIGHT = 240;
@@ -610,6 +613,12 @@
       copy: "Copy session id and title",
       copied: "Session id and title copied",
       copyFailed: "Could not copy",
+      reloadPane: "Reload this conversation",
+      reloaded: "Conversation reloaded",
+      reloadFailed: "Could not reload this conversation",
+      sessionStale: "This pane is not following the conversation — click ⟳ to reload it",
+      fileOpened: "Opened {name} in the right sidebar",
+      fileOpenFailed: "Could not open that file preview",
       splitRight: "Split right",
       splitDown: "Split down",
       closePane: "Close pane",
@@ -646,7 +655,7 @@
       helpOpen: "Split view help",
       helpClose: "Close",
       helpShortcuts: "Shortcuts",
-      helpGestures: "Use the sidebar-footer split menu (Add split / Exit split / Minimize / Reset split) or drag a conversation from the sidebar onto the page to start a split. Open a conversation's session menu (its row ⋯ button, or right-click on DSH builds that have a session right-click menu) for Add to split / Leave split / Enter floating window; a floating window's Dock to split button puts it back. Drag a pane by its header to move it: its slot closes and a dashed hole previews where it will land. Drag the dividers to resize. ✕ closes a pane.",
+      helpGestures: "Use the sidebar-footer split menu (Add split / Exit split / Minimize / Reset split) or drag a conversation from the sidebar onto the page to start a split. Open a conversation's session menu (its row ⋯ button, or right-click on DSH builds that have a session right-click menu) for Add to split / Leave split / Enter floating window; a floating window's Dock to split button puts it back. Drag a pane by its header to move it: its slot closes and a dashed hole previews where it will land. Drag the dividers to resize. ✕ closes a pane. ⟳ in a pane header reloads that conversation (it releases and re-opens the pane's session resources) when the pane stops following new output.",
       helpDisable: "Disable split view: run window.__dshSplitWorkspace.setEnabled(false), or set localStorage 'dsh.split-workspace.enabled.v1' to \"0\". Reset the layout: window.__dshSplitWorkspace.reset().",
       helpDiagnostics: "Diagnostics: window.__dshSplitWorkspace.health() — see the README section “Safety, recovery and diagnostics”.",
       helpRestart: "If an update or a full-restart change does not take effect, open the split menu and choose “Restart DSH” (Desktop), or quit DSH and open it again. Installed plugins are normally loaded live by DSH's HMR; the restart entry is the fallback.",
@@ -781,6 +790,12 @@
       copy: "复制会话 id 和标题",
       copied: "已复制会话 id 和标题",
       copyFailed: "复制失败",
+      reloadPane: "重新加载这个会话",
+      reloaded: "已重新加载会话",
+      reloadFailed: "重新加载会话失败",
+      sessionStale: "该面板没有跟随会话更新 — 点击 ⟳ 重新加载",
+      fileOpened: "已在右侧栏打开 {name}",
+      fileOpenFailed: "无法打开该文件预览",
       splitRight: "向右分屏",
       splitDown: "向下分屏",
       closePane: "关闭面板",
@@ -817,7 +832,7 @@
       helpOpen: "分屏帮助",
       helpClose: "关闭",
       helpShortcuts: "快捷键",
-      helpGestures: "点击侧边栏底部的分屏按钮打开菜单（添加分屏 / 退出分屏 / 最小化分屏 / 重置分屏），或从左侧会话列表把对话拖到页面即可分屏；打开会话行的「⋯」菜单（有会话右键菜单的 DSH 版本也可以右键）可加入 / 退出分屏，也可以“进入浮窗”把会话变成独立浮窗（浮窗标题栏的“回到分屏”可放回）。拖住面板标题栏可移动面板：原位置收起，虚线空位预览落点。拖动分隔条可调整大小，✕ 关闭面板。",
+      helpGestures: "点击侧边栏底部的分屏按钮打开菜单（添加分屏 / 退出分屏 / 最小化分屏 / 重置分屏），或从左侧会话列表把对话拖到页面即可分屏；打开会话行的「⋯」菜单（有会话右键菜单的 DSH 版本也可以右键）可加入 / 退出分屏，也可以“进入浮窗”把会话变成独立浮窗（浮窗标题栏的“回到分屏”可放回）。拖住面板标题栏可移动面板：原位置收起，虚线空位预览落点。拖动分隔条可调整大小，✕ 关闭面板。窗格停止跟随新输出时，标题栏的 ⟳（重新加载这个会话）会释放并重新打开该窗格的会话资源。",
       helpDisable: "停用分屏：运行 window.__dshSplitWorkspace.setEnabled(false)，或将 localStorage 'dsh.split-workspace.enabled.v1' 设为 \"0\"。重置布局：window.__dshSplitWorkspace.reset()。",
       helpDiagnostics: "诊断：window.__dshSplitWorkspace.health() — 详见 README“安全性、恢复与诊断”。",
       helpRestart: "如果更新或需要完整重启的更改没有生效，可打开分屏菜单选择“重启 DSH”（桌面版），或退出 DSH 后重新打开。DSH 的 HMR 通常会自动加载已安装的插件；重启入口是兜底方案。",

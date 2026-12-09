@@ -91,6 +91,22 @@
       );
     }
 
+    /** Pane hard-reload glyph: a full circular refresh arrow (drawn, not the
+        U+21BB character, which renders as tofu on some Windows fonts). */
+    function ReloadIcon({ size }) {
+      const s = size || 14;
+      return h(
+        "svg",
+        {
+          viewBox: "0 0 16 16", width: s, height: s, fill: "none",
+          stroke: "currentColor", strokeWidth: 1.5,
+          strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true,
+        },
+        h("path", { d: "M13.2 7.1A5.3 5.3 0 1 0 12 11.6" }),
+        h("path", { d: "M13.4 2.6v4.6H8.8" }),
+      );
+    }
+
     /** Session-context-menu glyphs, all drawn in the same 16px frame and in
         currentColor so the stock menu's hover/muted colors flow through. */
     function TwoPaneGlyph({ size }) {
@@ -536,6 +552,17 @@
                   : (root === host ? "this-pane"
                     : (typeof root.closest === "function" && root.closest(".dsv-pane") !== null ? "other-pane" : "elsewhere")),
               });
+            }
+          } catch {}
+          return out;
+        })(),
+        // Per-pane host session-window state (openState). Anything not "open"
+        // means that pane cannot follow new output; ⟳ reloadPane() recovers it.
+        sessionWindows: (() => {
+          const out = [];
+          try {
+            for (const [sid, state] of paneSessionStates) {
+              out.push({ sessionId: sid, openState: state.openState, message: state.message });
             }
           } catch {}
           return out;
