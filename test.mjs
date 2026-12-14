@@ -11,7 +11,13 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { nativeWindowSupported, restartCommand, systemWindowCommand } from "./index.js";
+import {
+  authenticatedClientUrl,
+  nativeWindowSupported,
+  restartCommand,
+  systemWindowCommand,
+  tokenEntryUrl,
+} from "./index.js";
 import {
   edgeAppWindowCommand,
   edgeExecutableCandidates,
@@ -881,6 +887,93 @@ test("system window: launch tokens stay out of diagnostics", () => {
   assert(redacted.includes("<redacted>"), "redaction must leave a marker");
   assert(redactNativeWindowText("/tmp/dsh-split-workspace-helper-a1.log") === "/tmp/dsh-split-workspace-helper-a1.log",
     "short hyphenated paths must stay readable");
+});
+
+test("system window: authenticated URL comes from Connection or the Token entry", () => {
+  // DSH 0.2.2-rc.2 moved the launch token from Connection into
+  // host-authentication-token, which publishes the signed URL through
+  // `webserver/entry-url`. 0.3.0 Hosts have no `connection.authenticatedUrl`,
+  // so the old call made every system window a 401 page ("connection service
+  // is unavailable" in the Host log).
+  const origin = "http://127.0.0.1:5000/";
+
+  // Old host: Connection still mints the URL itself.
+  const oldCtx = {
+    webServer: { getOrigin: () => "http://127.0.0.1:5000" },
+    get: (name) => (name === "connection"
+      ? { authenticatedUrl: (base) => base + "?token=legacy" }
+      : undefined),
+    emit() {},
+  };
+  const legacy = authenticatedClientUrl(oldCtx);
+  assert(legacy !== null && legacy.source === "connection", "Connection must still mint the URL");
+  assert(legacy.url === origin + "?token=legacy", "the legacy URL must be the authenticated one");
+
+  // New host: only `webserver/entry-url` has the token, and the WebServer must
+  // be the event's `this` (0.3.0 filters `webserver/*` listeners through it).
+  const seen = [];
+  const webServer = {
+    getOrigin: () => "http://127.0.0.1:5000",
+    marker: true,
+  };
+  const newCtx = {
+    webServer,
+    get: () => undefined,
+    emit(thisArg, name, baseUrl, entries) {
+      seen.push({ thisArg, name, baseUrl });
+      entries.push({ label: "dsh web", url: baseUrl + "?token=tok123", open: true });
+    },
+  };
+  const minted = authenticatedClientUrl(newCtx);
+  assert(minted !== null && minted.source === "entry-url", "the entry URL must be used when Connection has no token");
+  assert(minted.url === origin + "?token=tok123", "the entry URL must be minted");
+  assert(seen.length === 1 && seen[0].name === "webserver/entry-url", "the Token entry event must be emitted");
+  assert(seen[0].thisArg === webServer, "webserver/entry-url must be emitted with the WebServer as this");
+  assert(seen[0].baseUrl === origin, "the entry event must receive the server origin");
+
+  // No token anywhere: opening a window would only show a 401 page.
+  const empty = authenticatedClientUrl({ webServer, get: () => undefined, emit() {} });
+  assert(empty === null, "no authenticated URL must be reported instead of opening a 401 window");
+  const broken = authenticatedClientUrl({
+    webServer,
+    get: () => undefined,
+    emit() { throw new Error("listener failed"); },
+  });
+  assert(broken === null, "a failing entry listener must not crash the route");
+});
+
+test("system window: only a same-origin single-token entry is accepted", () => {
+  const origin = "http://127.0.0.1:5000/";
+  const tokenEntry = "http://127.0.0.1:5000/?token=abc";
+  assert(tokenEntryUrl(origin, [{ url: tokenEntry }]) === tokenEntry, "a valid token entry must be used");
+  assert(tokenEntryUrl(origin, []) === null, "no entries must produce no URL");
+  assert(tokenEntryUrl(origin, null) === null, "a missing entry list must produce no URL");
+  // A foreign origin would hand the launch token to another listener.
+  assert(tokenEntryUrl(origin, [{ url: "http://127.0.0.1:9999/?token=abc" }]) === null,
+    "a foreign-origin entry must be rejected");
+  assert(tokenEntryUrl(origin, [{ url: "http://evil.example/?token=abc" }]) === null,
+    "an external-origin entry must be rejected");
+  // Only the root mount is the client; other paths are unrelated resources.
+  assert(tokenEntryUrl(origin, [{ url: "http://127.0.0.1:5000/other?token=abc" }]) === null,
+    "an entry on another mount must be rejected");
+  assert(tokenEntryUrl(origin, [{ url: origin }]) === null, "an entry without a token must be rejected");
+  assert(tokenEntryUrl(origin, [{ url: origin + "?token=" }]) === null, "an empty token must be rejected");
+  assert(tokenEntryUrl(origin, [{ url: origin + "?token=a&token=b" }]) === null,
+    "a repeated token must be rejected (the Host refuses it too)");
+  assert(tokenEntryUrl(origin, [{ label: "no url" }, { url: tokenEntry }]) === tokenEntry,
+    "an unusable entry must not stop the search");
+  assert(tokenEntryUrl("not a url", [{ url: tokenEntry }]) === null, "an unparsable base URL must produce no URL");
+});
+
+test("system window: the Host route reports a missing authentication, not a window", () => {
+  const host = readHost();
+  for (const token of ["authenticatedClientUrl", "webserver/entry-url", "systemWindowAuthFailed"]) {
+    const source = token === "systemWindowAuthFailed" ? read("client.js") : host;
+    assert(source.includes(token), `missing 0.2.2-rc.2+ token-provider support: ${token}`);
+  }
+  assert(!/connection service is unavailable/.test(host),
+    "the Host must not require connection.authenticatedUrl (removed in 0.2.2-rc.2)");
+  assert(host.includes('error: "auth"'), "a missing authenticated URL must answer with the auth error");
 });
 
 test("Windows system window: no console-less spawn, helper trace and diagnostics route", () => {

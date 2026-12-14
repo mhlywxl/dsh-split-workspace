@@ -37,12 +37,14 @@ export function apply(ctx) {
 }
 
 export {
+  authenticatedClientUrl,
   edgeAppWindowCommand,
   edgeExecutableCandidates,
   findEdgeExecutable,
   nativeWindowSessions,
   systemWindowCommand,
   systemWindowTarget,
+  tokenEntryUrl,
   windowsPowerShellCandidates,
   windowsPowerShellPath,
 } from "./src/host/system-window.js";

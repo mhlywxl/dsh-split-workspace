@@ -51,6 +51,68 @@ export function systemWindowTarget(authenticatedUrl, sessionId) {
 }
 
 /**
+ * The authenticated client URL carried by one `webserver/entry-url` entry.
+ *
+ * DSH 0.2.2-rc.2 moved the launch token out of Connection into the Token plugin
+ * (`@deepseek-ai/dsh-host-authentication-token`): `connection.authenticatedUrl`
+ * no longer exists, and the signed URL is published through the
+ * `webserver/entry-url` event instead — the same entry `remote-connection`
+ * reads for its `loginUrl()`. Only an entry for this server's own origin and
+ * mount that carries exactly one non-empty `token` parameter is usable.
+ */
+export function tokenEntryUrl(baseUrl, entries) {
+  let root;
+  try {
+    root = new URL(baseUrl);
+  } catch {
+    return null;
+  }
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    if (entry === null || typeof entry !== "object" || typeof entry.url !== "string") continue;
+    let url;
+    try {
+      url = new URL(entry.url);
+    } catch {
+      continue;
+    }
+    if (url.origin !== root.origin || url.pathname !== root.pathname) continue;
+    const tokens = url.searchParams.getAll("token");
+    if (tokens.length !== 1 || tokens[0] === "") continue;
+    return url.href;
+  }
+  return null;
+}
+
+/**
+ * Mint the URL one native window loads: the Host's own origin carrying this
+ * process's authentication.
+ *
+ * Old hosts (<= 0.2.2-rc.1) own the launch token in Connection; new hosts
+ * (>= 0.2.2-rc.2, including 0.3.x) only publish it through
+ * `webserver/entry-url`. Both produce a URL whose first GET exchanges the token
+ * for a browser cookie and redirects to the clean URL; the window then keeps
+ * that cookie for the rest of its life. The token itself is never returned to
+ * the renderer and never logged.
+ */
+export function authenticatedClientUrl(webCtx) {
+  const baseUrl = webCtx.webServer.getOrigin() + "/";
+  const connection = typeof webCtx.get === "function" ? webCtx.get("connection") : null;
+  if (connection !== null && connection !== undefined && typeof connection.authenticatedUrl === "function") {
+    return { url: connection.authenticatedUrl(baseUrl), source: "connection" };
+  }
+  const entries = [];
+  try {
+    // WebServer is the event's `this`: 0.3.0 filters `webserver/*` listeners
+    // through it, and the Token plugin listens on the WebServer plane.
+    webCtx.emit(webCtx.webServer, "webserver/entry-url", baseUrl, entries);
+  } catch (error) {
+    nativeWindowLog("warn", "webserver/entry-url failed: " + String(error));
+  }
+  const url = tokenEntryUrl(baseUrl, entries);
+  return url === null ? null : { url, source: "entry-url" };
+}
+
+/**
  * Windows PowerShell candidates, most specific first. The absolute System32
  * path wins so a stray `powershell.exe` on PATH (or a missing PATH entry in an
  * Electron-launched Host) cannot change which shell starts the helper.
@@ -341,15 +403,23 @@ export function openNativeSystemWindow(webCtx, res, sessionId) {
     respond(res, 200, { ok: true, mode: "native", platform: process.platform, engine, reused: true });
     return;
   }
-  const connection = webCtx.get("connection");
-  if (connection === null || connection === undefined || typeof connection.authenticatedUrl !== "function") {
-    nativeWindowLog("warn", "connection service is unavailable");
-    respond(res, 503, { ok: false, error: "connection" });
-    return;
-  }
   let url;
+  let urlSource = "";
   try {
-    url = connection.authenticatedUrl(webCtx.webServer.getOrigin() + "/");
+    const minted = authenticatedClientUrl(webCtx);
+    if (minted === null) {
+      // Neither Connection (<= 0.2.2-rc.1) nor the Token plugin (>= 0.2.2-rc.2)
+      // offered an authenticated URL: the window would only show a 401 page.
+      let origin = "(unknown origin)";
+      try { origin = webCtx.webServer.getOrigin() + "/"; } catch {}
+      nativeWindowLog("warn",
+        "no authenticated client URL available: connection.authenticatedUrl is absent and "
+        + "webserver/entry-url contributed no token entry for " + origin);
+      respond(res, 503, { ok: false, error: "auth" });
+      return;
+    }
+    url = minted.url;
+    urlSource = minted.source;
   } catch (error) {
     nativeWindowLog("warn", "could not mint the authenticated URL: " + String(error));
     respond(res, 503, { ok: false, error: "web-server" });
@@ -368,6 +438,7 @@ export function openNativeSystemWindow(webCtx, res, sessionId) {
   const helperPath = process.platform === "win32" ? NATIVE_WINDOW_SCRIPT_WIN : NATIVE_WINDOW_SCRIPT;
   nativeWindowLog("info",
     "opening session=" + sessionId + " platform=" + process.platform + " arch=" + process.arch
+    + " auth=" + urlSource
     + " helper=" + helper + " present=" + existsSync(helperPath)
     + (helperLog === null ? "" : " helperLog=" + helperLog)
     + " powershell=" + command.command);

@@ -4,6 +4,20 @@
 
 This file records public releases of `dsh-split-workspace`; each version ends with a one-line English summary.
 
+## [0.14.8] - 2026-12-14
+
+### Fixed
+
+- **DSH 0.3.0 上「进入系统窗口」完全打不开（点击后只有“无法打开系统窗口”的提示，没有任何窗口）。** 根因是 `0.2.2-rc.2` 把启动 Token 从 Connection 拆到了 `@deepseek-ai/dsh-host-authentication-token`：Connection 不再有 `authenticatedUrl()`，签发认证链接改由 Token 插件通过 `webserver/entry-url` 事件贡献（`client-remote-connection` 的 `loginUrl()` 就是这么取的）。本插件的 Host 仍然只调用 `connection.authenticatedUrl(...)`，在 0.3.0 上永远拿不到 URL，于是 `openNativeSystemWindow` 直接返回 503，系统窗口日志里留下 `connection service is unavailable`——窗口、helper、WebView 都没被启动过。现在 Host 先尝试旧宿主的 Connection 方法，没有该方法时按 WebServer 的 origin 触发 `webserver/entry-url`（以 WebServer 作为事件的 `this`，0.3.0 的监听器过滤依赖它），只接受**同 origin、同挂载点、恰好一个非空 `token`** 的条目；两者都没有时返回 `error: "auth"` 并在日志里说明，客户端提示「Host 没能为系统窗口签发认证链接」而不是笼统的失败。Token 本身不返回渲染进程、不写入日志。
+- **系统窗口路由的失败原因不再被吞掉。** 日志会记录 `auth=connection|entry-url`、helper 是否存在、认证失败的具体原因；`GET /dsv/system-window-log` 仍会脱敏 Token。
+
+### Verified
+
+- 在独立 lab（`dsh --profile splitlab`，DSH `0.3.0-rc.1`）上端到端验证：`POST /dsv/system-window` → Host 从 `webserver/entry-url` 取到 `http://127.0.0.1:<port>/?token=…` → osascript/WKWebView 打开真实系统窗口，会话正文、右侧栏、标题同步、输入框全部正常，左侧栏按设计隐藏；拿到的链接与 `dsh web` 启动时打印的入口完全一致。
+- `npm run check` 全绿（62 项，新增 3 项：认证链接的两代来源、`token` 条目校验、Host 不再依赖已移除的 API）；`npm run check:anchor` 在真实 WKWebView 上仍通过。
+
+**English summary:** "Enter system window" stopped working on DSH 0.3.0 because `0.2.2-rc.2` moved the launch token out of Connection into the Token plugin, which now contributes the signed URL through `webserver/entry-url` (Connection's `authenticatedUrl()` no longer exists). The Host still called the removed method and answered 503 before any helper was started, so nothing ever appeared (`connection service is unavailable` in the system-window log). The Host now keeps the Connection path for older builds and otherwise asks `webserver/entry-url` for a Token entry on its own origin/mount (exactly one non-empty `token`), answering a dedicated `auth` error when neither exists; verified end-to-end on DSH 0.3.0-rc.1 in an isolated profile, including the real AppKit/WKWebView window loading the conversation.
+
 ## [0.14.7] - 2026-12-14
 
 ### Fixed

@@ -80,7 +80,7 @@ window.__ModuleLoader__.load({
     // ---------------------------------------------------------------------
 
     const PLUGIN_ID = "dsh-split-workspace";
-    const PLUGIN_VERSION = "0.14.7";
+    const PLUGIN_VERSION = "0.14.8";
     const LOG_PREFIX = "[dsh-split-workspace]";
     const TREE_KEY = "dsh.split-workspace.tree.v1";
     const OPEN_KEY = "dsh.split-workspace.open.v2";
@@ -791,6 +791,7 @@ window.__ModuleLoader__.load({
       systemWindowNativeClosed: "System window closed",
       systemWindowUnsupported: "The native system window needs DSH Desktop on macOS or Windows. Use Enter independent window instead.",
       systemWindowWebView2Missing: "The native system window needs the Microsoft Edge WebView2 Runtime. Install it, then try again, or use Enter independent window.",
+      systemWindowAuthFailed: "The Host could not mint an authenticated URL for the system window. Restart DSH, then try again; the system window log has the details.",
       menuGroup: "Split plugin",
       menuIndependentOpen: "Enter independent window",
       menuIndependentClose: "Exit independent window",
@@ -968,6 +969,7 @@ window.__ModuleLoader__.load({
       systemWindowNativeClosed: "已关闭系统窗口",
       systemWindowUnsupported: "系统窗口仅支持 DSH 桌面版（macOS / Windows）；可改用“进入独立窗口”。",
       systemWindowWebView2Missing: "系统窗口需要 Microsoft Edge WebView2 运行时，请先安装再试；也可改用“进入独立窗口”。",
+      systemWindowAuthFailed: "Host 没能为系统窗口签发认证链接；请重启 DSH 后重试，详情见系统窗口日志。",
       menuGroup: "分屏插件",
       menuIndependentOpen: "进入独立窗口",
       menuIndependentClose: "退出独立窗口",
@@ -16276,7 +16278,11 @@ window.__ModuleLoader__.load({
           }
           const failure = code === "unsupported-platform" || code === "not-desktop"
             ? "systemWindowUnsupported"
-            : (code === "webview2" ? "systemWindowWebView2Missing" : "systemWindowFailed");
+            : code === "webview2"
+              ? "systemWindowWebView2Missing"
+              : code === "auth"
+                ? "systemWindowAuthFailed"
+                : "systemWindowFailed";
           showPaneToast(t(failure), true);
         }).catch(() => {
           showPaneToast(t("systemWindowFailed"), true);

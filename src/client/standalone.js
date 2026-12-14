@@ -588,7 +588,11 @@
           }
           const failure = code === "unsupported-platform" || code === "not-desktop"
             ? "systemWindowUnsupported"
-            : (code === "webview2" ? "systemWindowWebView2Missing" : "systemWindowFailed");
+            : code === "webview2"
+              ? "systemWindowWebView2Missing"
+              : code === "auth"
+                ? "systemWindowAuthFailed"
+                : "systemWindowFailed";
           showPaneToast(t(failure), true);
         }).catch(() => {
           showPaneToast(t("systemWindowFailed"), true);
