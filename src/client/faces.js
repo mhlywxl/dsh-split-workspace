@@ -438,7 +438,15 @@
       const cached = paneSessionReferences.get(sessionId);
       if (cached !== undefined) return cached;
       try {
-        const reference = sessionsService.retain(sessionId, { source: "splitView" });
+        // 0.2.2-rc.4+/0.3.0 gate Conversation assembly behind a retained
+        // `conversation` facet: `retain()` without it hands out a binding whose
+        // conversation face publishes the last snapshot another view folded (or
+        // an empty one), which is exactly the "pane shows a header + composer but
+        // no transcript" failure on DSH 0.3.0-rc.1. Older hosts ignore the key.
+        const reference = sessionsService.retain(sessionId, {
+          source: "splitView",
+          facets: { conversation: true },
+        });
         if (reference === undefined || reference === null) {
           // The 0.2.1 host returns undefined when the session catalog has not
           // loaded this id yet — exactly the race that made 1.6.0 panes stick on

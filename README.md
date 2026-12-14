@@ -13,7 +13,7 @@
 | Web（`dsh web`，浏览器打开） | 先在浏览器里试用、远程机器 | `web` profile |
 | 桌面端 DSH Desktop（`dsh-app://`） | 日常使用，支持完整桌面能力，推荐 | `desktop` profile，由桌面端管理 |
 
-- 支持 DSH 0.2.0 / 0.2.1，当前针对 0.2.1-rc.2 构建；所有支持版本都从侧栏会话行尾的「⋯」打开会话菜单——0.2.1 及更早是菜单里的四个扁平条目（这些版本没有会话右键菜单），0.2.2+ 的「⋯」和右键打开同一个菜单，四项收在「分屏插件」子菜单里。
+- 支持 DSH 0.2.x 与 0.3.x（`0.2.0-rc.2` 起、不含 `0.4.0` 预发布），当前针对 0.3.0-rc.1 构建；所有支持版本都从侧栏会话行尾的「⋯」打开会话菜单——0.2.1 及更早是菜单里的四个扁平条目（这些版本没有会话右键菜单），0.2.2+ 的「⋯」和右键打开同一个菜单，四项收在「分屏插件」子菜单里。
 - 包内 `client.js` 已预构建，无 Node 原生模块、无安装脚本，客户端的 macOS / Windows / Linux 行为一致；Windows 的「系统窗口」随包附带 WebView2 SDK（约 1.1 MB，BSD-3-Clause），无需本地编译。WebView2 宿主需要机器已安装 Microsoft Edge WebView2 运行时（Windows 11 自带，Windows 10 装过新版 Edge 即有）；缺失或 helper 起不来时会自动退回 Edge 应用窗口。
 - 插件本身运行时不联网。
 
@@ -64,7 +64,7 @@ dsh --profile web
 
 ### 启用与验证
 
-- 打开 **设置 → 插件**，确认 `dsh-split-workspace` 已启用。DSH 0.2.x 会通过 HMR 热加载新安装的插件；如果没有出现界面，见下方「更新、重载与重启」。
+- 打开 **设置 → 插件**，确认 `dsh-split-workspace` 已启用。DSH 0.2.x / 0.3.x 会通过 HMR 热加载新安装的插件；如果没有出现界面，见下方「更新、重载与重启」。
 - 分屏入口：点击侧边栏底部（设置旁）的分屏图标，点侧栏会话行尾的「⋯」菜单，或把侧边栏里的会话拖到对话区。
 - 打开浏览器/桌面端控制台执行 `window.__dshSplitWorkspace.health()`，可看到版本、窗格数和几何状态。
 - 如果看不到分屏入口：确认插件已启用且没有报错；如果侧边栏底部的 footer 没有渲染，插件会在对话区左下角显示兜底的分屏按钮。
@@ -201,7 +201,7 @@ dsh --profile web
 
 ## 更新、重载与重启
 
-DSH 0.2.x（含 Desktop 0.2.2-rc.3）带 HMR：新安装的插件会被热加载，重建后的客户端 bundle 也会自动替换，**大多数安装/更新不需要重启 DSH**。以下情况才需要重启：
+DSH 0.2.x / 0.3.x（含 Desktop 0.3.0-rc.1）带 HMR：新安装的插件会被热加载，重建后的客户端 bundle 也会自动替换，**大多数安装/更新不需要重启 DSH**。以下情况才需要重启：
 
 - 插件管理器明确提示 `restart-required`（Host 半边、被链接包的宿主模块发生变化，或包目录被移动）；
 - 安装后侧边栏底部几秒内没有出现分屏图标（少数没有 HMR 的旧版 DSH）。
@@ -430,7 +430,7 @@ layout, the unlimited pane count, rename/copy/maximize and the compact toolbar.
 | Web (`dsh web`, browser) | Trying it in a browser or on a remote machine | `web` |
 | DSH Desktop (`dsh-app://`) | Daily use with full desktop features (recommended) | `desktop`, managed by the app |
 
-- DSH 0.2.0 / 0.2.1 are supported; this build targets 0.2.1-rc.2. Every supported build opens the session menu from the sidebar row's `⋯` button: on 0.2.1 and older the four actions are flat rows in that menu (there is no session right-click menu there), while on 0.2.2+ `⋯` and right-click open the same menu with the actions in its **Split plugin** submenu.
+- DSH 0.2.x and 0.3.x are supported (`0.2.0-rc.2` upward, excluding `0.4.0` prereleases); this build targets 0.3.0-rc.1. Every supported build opens the session menu from the sidebar row's `⋯` button: on 0.2.1 and older the four actions are flat rows in that menu (there is no session right-click menu there), while on 0.2.2+ `⋯` and right-click open the same menu with the actions in its **Split plugin** submenu.
 - The package ships a prebuilt `client.js` with no Node native modules and no install scripts; the client behaves the same on macOS / Windows / Linux. The Windows system window ships the WebView2 SDK (about 1.1 MB, BSD-3-Clause) and only needs the Microsoft Edge WebView2 Runtime (built into Windows 11, present on Windows 10 with a current Edge).
 - The plugin itself makes no network requests at runtime.
 
@@ -478,7 +478,7 @@ dsh --profile web
 
 **Enable and verify**
 
-- **Settings → Plugins** must show `dsh-split-workspace` enabled. DSH 0.2.x hot-loads newly installed plugins through HMR; if the UI still does not appear, see “Updates, reload and restart”.
+- **Settings → Plugins** must show `dsh-split-workspace` enabled. DSH 0.2.x / 0.3.x hot-loads newly installed plugins through HMR; if the UI still does not appear, see “Updates, reload and restart”.
 - Entry points: the split icon in the sidebar footer (beside Settings), a conversation row's `⋯` menu, or dragging a conversation from the sidebar onto the conversation column.
 - Run `window.__dshSplitWorkspace.health()` in the browser/desktop console to see the version, pane count and geometry.
 - If the split entry is missing: make sure the plugin is enabled and has no error. When the stock sidebar footer does not render this plugin's action, the plugin shows a fallback split button at the conversation area's bottom-left corner.
@@ -792,7 +792,7 @@ automatically.
 
 ### Updates, reload and restart
 
-DSH 0.2.x (including Desktop 0.2.2-rc.3) ships HMR: a newly installed plugin is
+DSH 0.2.x / 0.3.x (including Desktop 0.3.0-rc.1) ships HMR: a newly installed plugin is
 hot-loaded, and a rebuilt client bundle is swapped into the open page. Most
 installs/updates therefore need **no restart**. A restart is only needed when:
 

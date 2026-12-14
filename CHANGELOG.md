@@ -4,6 +4,19 @@
 
 This file records public releases of `dsh-split-workspace`; each version ends with a one-line English summary.
 
+## [0.14.7] - 2026-12-14
+
+### Fixed
+
+- **分屏窗格在 DSH 0.3.0 上不显示会话内容（只有标题栏、页签和输入框，对话区是空的）。** 从 `0.2.2-rc.4` 起，Session 的 Conversation 折叠改为**按子要素（facet）门控**：只有当某个引用以 `retain(..., { facets: { conversation: true } })` 保留了 `conversation` 子要素时，该会话的对话内容才会被组装并跟随新事件；没有这个子要素的引用拿到的是别的视图上次折叠出的快照，或空快照。分屏窗格正是“以自己的来源 retain、再把引用交给原生聊天组件渲染”的那类调用方，此前只传了 `{ source: "splitView" }`，所以在 0.3.0-rc.1 上窗格保留了会话对象（标题、页签、输入框、模型 chip 都在），对话正文却停止加载。现在窗格的 retain 调用带上 `facets: { conversation: true }`，随引用一起在窗格关闭/退出分屏时释放——实测窗格打开期间 `sessions.retainInfo(id).getSnapshot().retainedFacets.conversation` 为正，关闭后归零。
+- **适配 DSH 0.3.0-rc.1。** `package.json` 新增 `engines.dsh`（`>=0.2.0-rc.2 <0.4.0-0`，运行时的匹配带 `includePrerelease`，因此 0.2.x 与 0.3.0 预发布版都在范围内，0.4 不会被静默加载）；`TESTED_RELEASES` 增加 `0.3.0-rc.1`，健康信息里的 `testedHost` 不再为 false。对照 0.3.0 的升级说明逐项核对：`SessionStatus` 拆包、`useTheme`/响应式/文档等新增标准属性、会话面板 slot 调整，这些都由本插件从 `shell.overlay` 捕获的根标准面自动继承，无需改动；会话右键菜单的「分屏插件」分组、`sidebar.panellist` 的「分屏视图」行、设置分区在各版本上仍可用。
+
+### Changed
+
+- **兼容性文档更新。** README（中/英）改为「支持 DSH 0.2.x / 0.3.x，当前针对 0.3.0-rc.1 构建」；`0.2.1 及更早 / 0.2.2+` 的菜单差异说明保留，因为它描述的是行为分支而不是支持范围。
+
+**English summary:** Split panes no longer stay blank on DSH 0.2.2-rc.4+ / 0.3.0: the pane's `sessions.retain()` now requests the `conversation` facet, without which the host folds no Conversation for that reference and the stock chat renders an empty or stale snapshot (header, tabs and composer stayed visible while the transcript never loaded). The release also declares `engines.dsh` (`>=0.2.0-rc.2 <0.4.0-0`, matched with `includePrerelease`) and lists 0.3.0-rc.1 as a tested host, with compatibility docs updated; the other 0.3.0 client changes are inherited automatically through the root standard faces the plugin captures from its `shell.overlay` seat.
+
 ## [0.14.6] - 2026-12-08
 
 ### Added

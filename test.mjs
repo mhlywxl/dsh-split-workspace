@@ -1448,3 +1448,30 @@ if (failures.length > 0) {
   for (const failure of failures) console.error(`FAILED: ${failure.name}\n${failure.error.stack}`);
   process.exitCode = 1;
 }
+
+test("panes retain the conversation facet the 0.2.2-rc.4+ / 0.3.0 hosts require", () => {
+  // DSH 0.2.2-rc.4 and later (including 0.3.0-rc.1) fold a Session's
+  // Conversation only while some reference retains the `conversation` facet
+  // that `@deepseek-ai/dsh-client-ui-conversation` declares. A pane calls
+  // `sessions.retain()` under its own source and renders the stock chat, so
+  // without the facet it gets the last snapshot another view folded (or an
+  // empty one): the pane keeps its header and composer but shows no transcript.
+  const faces = read("src/client/faces.js");
+  const client = read("client.js");
+  const call = "sessionsService.retain(sessionId, {";
+  assert(faces.includes(call), "the pane retain call moved; update this guard");
+  const retainCall = faces.slice(faces.indexOf(call), faces.indexOf(call) + 260);
+  assert(retainCall.includes('source: "splitView"'), "the pane must keep its own retain source");
+  assert(retainCall.includes("facets: { conversation: true }"),
+    "the pane retain call must request the conversation facet");
+  assert(client.includes("facets: { conversation: true }"),
+    "the built client bundle must carry the conversation facet");
+  // The running release is in the tested list once it has been exercised.
+  assert(client.includes('"0.3.0-rc.1"'), "0.3.0-rc.1 must be listed as a tested host release");
+  // The manifest declares the supported DSH range, so a future 0.4 cannot
+  // silently load this build. Runtime matching uses includePrerelease.
+  assert(typeof pkg.engines?.dsh === "string" && pkg.engines.dsh !== "",
+    "engines.dsh must declare the supported DSH range");
+  assert(pkg.engines.dsh.includes("<0.4.0-0"), "engines.dsh must not claim the 0.4 line");
+  assert(pkg.engines.dsh.includes("0.2.0-rc.2"), "engines.dsh must keep the 0.2.x support floor");
+});

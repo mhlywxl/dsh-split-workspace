@@ -3,7 +3,7 @@
     // ---------------------------------------------------------------------
 
     const PLUGIN_ID = "dsh-split-workspace";
-    const PLUGIN_VERSION = "0.14.6";
+    const PLUGIN_VERSION = "0.14.7";
     const LOG_PREFIX = "[dsh-split-workspace]";
     const TREE_KEY = "dsh.split-workspace.tree.v1";
     const OPEN_KEY = "dsh.split-workspace.open.v2";
@@ -569,7 +569,7 @@
         host); it only gets one console note and a health() flag.
         0.2.1-rc.2 signed off by the release verifier on the isolated real
         0.2.1 desktop host (docs/VERIFICATION-2026-10-19.md). */
-    const TESTED_RELEASES = ["0.2.0-rc.2", "0.2.1-rc.2", "0.2.2-rc.3"];
+    const TESTED_RELEASES = ["0.2.0-rc.2", "0.2.1-rc.2", "0.2.2-rc.3", "0.3.0-rc.1"];
     /** Bounded self-heal attempts for a pane whose session window is not open
         (cold / loading / error). See ChatPane's openState effect. */
     const PANE_OPEN_RETRY_LIMIT = 4;
