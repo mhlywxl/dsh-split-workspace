@@ -1,6 +1,6 @@
 {
   "name": "dsh-split-workspace",
-  "version": "0.14.8",
+  "version": "0.14.9",
   "type": "module",
   "description": "Split-screen workspace for DeepSeek Harness (DSH) Desktop: unlimited native panes, side-by-side, stacked and 2×2 grid layouts, drag to rearrange, movable floating windows, in-app independent windows, a native OS system window (macOS AppKit, Windows WebView2), a Settings page, and a performance mode for slow machines.",
   "icon": "./icon.svg",
@@ -16,7 +16,7 @@
   },
   "engines": {
     "node": ">=18",
-    "dsh": ">=0.2.0-rc.2 <0.4.0-0"
+    "dsh": ">=0.2.0-rc.2"
   },
   "exports": {
     ".": "./index.js",

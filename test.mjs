@@ -1561,10 +1561,11 @@ test("panes retain the conversation facet the 0.2.2-rc.4+ / 0.3.0 hosts require"
     "the built client bundle must carry the conversation facet");
   // The running release is in the tested list once it has been exercised.
   assert(client.includes('"0.3.0-rc.1"'), "0.3.0-rc.1 must be listed as a tested host release");
-  // The manifest declares the supported DSH range, so a future 0.4 cannot
-  // silently load this build. Runtime matching uses includePrerelease.
+  // The manifest declares the supported DSH range with its minimum but no
+  // upper bound, so later hosts (0.4.0 and beyond) can install this build.
+  // Runtime matching uses includePrerelease.
   assert(typeof pkg.engines?.dsh === "string" && pkg.engines.dsh !== "",
     "engines.dsh must declare the supported DSH range");
-  assert(pkg.engines.dsh.includes("<0.4.0-0"), "engines.dsh must not claim the 0.4 line");
+  assert(!pkg.engines.dsh.includes("<"), "engines.dsh must not cap the maximum DSH version");
   assert(pkg.engines.dsh.includes("0.2.0-rc.2"), "engines.dsh must keep the 0.2.x support floor");
 });

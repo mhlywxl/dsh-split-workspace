@@ -4,6 +4,14 @@
 
 This file records public releases of `dsh-split-workspace`; each version ends with a one-line English summary.
 
+## [0.14.9] - 2026-12-15
+
+### Changed
+
+- **放宽宿主版本约束。** `engines.dsh` 从 `>=0.2.0-rc.2 <0.4.0-0` 改为 `>=0.2.0-rc.2`，保留 0.2.x 支持下界，但不再限制最高版本；后续 DSH 0.4.0 及更高版本也可安装加载。同步更新 README 中英文兼容性说明与契约测试，`PLUGIN_VERSION` 升到 0.14.9 并重建 `client.js`。
+
+**English summary:** Relax the DSH host version constraint. `engines.dsh` drops the `<0.4.0-0` upper bound while keeping the `0.2.0-rc.2` support floor, so later DSH releases, including 0.4.0 and beyond, can install and load the plugin. README compatibility notes (zh/en) and the manifest test are updated, `PLUGIN_VERSION` bumps to 0.14.9, and `client.js` is rebuilt. Version 0.14.9.
+
 ## [0.14.8] - 2026-12-14
 
 ### Fixed

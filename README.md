@@ -13,7 +13,7 @@
 | Web（`dsh web`，浏览器打开） | 先在浏览器里试用、远程机器 | `web` profile |
 | 桌面端 DSH Desktop（`dsh-app://`） | 日常使用，支持完整桌面能力，推荐 | `desktop` profile，由桌面端管理 |
 
-- 支持 DSH 0.2.x 与 0.3.x（`0.2.0-rc.2` 起、不含 `0.4.0` 预发布），当前针对 0.3.0-rc.1 构建；所有支持版本都从侧栏会话行尾的「⋯」打开会话菜单——0.2.1 及更早是菜单里的四个扁平条目（这些版本没有会话右键菜单），0.2.2+ 的「⋯」和右键打开同一个菜单，四项收在「分屏插件」子菜单里。
+- 支持 DSH 0.2.0-rc.2 及之后版本（`engines.dsh: >=0.2.0-rc.2`，不设最高版本），当前针对 0.3.0-rc.1 构建；所有支持版本都从侧栏会话行尾的「⋯」打开会话菜单——0.2.1 及更早是菜单里的四个扁平条目（这些版本没有会话右键菜单），0.2.2+ 的「⋯」和右键打开同一个菜单，四项收在「分屏插件」子菜单里。
 - 包内 `client.js` 已预构建，无 Node 原生模块、无安装脚本，客户端的 macOS / Windows / Linux 行为一致；Windows 的「系统窗口」随包附带 WebView2 SDK（约 1.1 MB，BSD-3-Clause），无需本地编译。WebView2 宿主需要机器已安装 Microsoft Edge WebView2 运行时（Windows 11 自带，Windows 10 装过新版 Edge 即有）；缺失或 helper 起不来时会自动退回 Edge 应用窗口。
 - 插件本身运行时不联网。
 
@@ -430,7 +430,7 @@ layout, the unlimited pane count, rename/copy/maximize and the compact toolbar.
 | Web (`dsh web`, browser) | Trying it in a browser or on a remote machine | `web` |
 | DSH Desktop (`dsh-app://`) | Daily use with full desktop features (recommended) | `desktop`, managed by the app |
 
-- DSH 0.2.x and 0.3.x are supported (`0.2.0-rc.2` upward, excluding `0.4.0` prereleases); this build targets 0.3.0-rc.1. Every supported build opens the session menu from the sidebar row's `⋯` button: on 0.2.1 and older the four actions are flat rows in that menu (there is no session right-click menu there), while on 0.2.2+ `⋯` and right-click open the same menu with the actions in its **Split plugin** submenu.
+- DSH 0.2.0-rc.2 and later are supported (`engines.dsh: >=0.2.0-rc.2`, with no upper bound); this build targets 0.3.0-rc.1. Every supported build opens the session menu from the sidebar row's `⋯` button: on 0.2.1 and older the four actions are flat rows in that menu (there is no session right-click menu there), while on 0.2.2+ `⋯` and right-click open the same menu with the actions in its **Split plugin** submenu.
 - The package ships a prebuilt `client.js` with no Node native modules and no install scripts; the client behaves the same on macOS / Windows / Linux. The Windows system window ships the WebView2 SDK (about 1.1 MB, BSD-3-Clause) and only needs the Microsoft Edge WebView2 Runtime (built into Windows 11, present on Windows 10 with a current Edge).
 - The plugin itself makes no network requests at runtime.
 
