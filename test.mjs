@@ -1567,5 +1567,5 @@ test("panes retain the conversation facet the 0.2.2-rc.4+ / 0.3.0 hosts require"
   assert(typeof pkg.engines?.dsh === "string" && pkg.engines.dsh !== "",
     "engines.dsh must declare the supported DSH range");
   assert(!pkg.engines.dsh.includes("<"), "engines.dsh must not cap the maximum DSH version");
-  assert(pkg.engines.dsh.includes("0.2.0-rc.2"), "engines.dsh must keep the 0.2.x support floor");
+  assert(pkg.engines.dsh.includes("0.2.0-rc.1"), "engines.dsh must keep the 0.2.x support floor");
 });
