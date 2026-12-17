@@ -1427,6 +1427,23 @@
        pointer-events at all, and this rule re-asserts interactivity whenever the
        class is gone. */
     .dsv-overlay:not(.dsv-warm) { visibility: visible !important; pointer-events: auto !important; }
+    /* When an active split overlay covers the main column, hide the stock
+       conversation behind it (e.g. translucent themes like Aqua glass would
+       otherwise bleed the original view through, and its Electron drag region
+       can compete with the pane header). Keep the layout box intact (visibility/
+       opacity rather than display:none) so geometry measurement stays exact. */
+    body:has([data-shell-overlay] .dsv-overlay:not(.dsv-warm):not(.dsv-leaving)) [class*="centerCol"] > [class*="mainPanel"],
+    body:has([data-shell-overlay] .dsv-app-window.maximized) [class*="centerCol"] > [class*="mainPanel"] {
+      opacity: 0 !important;
+      visibility: hidden !important;
+      pointer-events: none !important;
+    }
+    body:has([data-shell-overlay] .dsv-overlay:not(.dsv-warm):not(.dsv-leaving)) [class*="centerCol"] > [class*="mainPanel"] *,
+    body:has([data-shell-overlay] .dsv-app-window.maximized) [class*="centerCol"] > [class*="mainPanel"] * {
+      visibility: hidden !important;
+      pointer-events: none !important;
+      -webkit-app-region: no-drag !important;
+    }
     /* Belt and braces for the reported symptom: if an ancestor ever ends up with
        pointer-events:none, the pane header row (where every per-pane action
        lives) still wins its own hit-testing. */
